@@ -23,7 +23,7 @@ A Unit Tests window for .NET in VS Code, in the style of JetBrains Rider. It fin
 ## Requirements
 
 - The [.NET SDK](https://dotnet.microsoft.com/download). Testelligent runs `dotnet build` and `dotnet test`.
-- To **debug** tests, Microsoft's [C# extension](https://marketplace.visualstudio.com/items?itemName=ms-dotnettools.csharp), which provides the .NET debugger.
+- To **debug** tests, Microsoft's [C# extension](https://marketplace.visualstudio.com/items?itemName=ms-dotnettools.csharp), which provides the .NET debugger. Testelligent starts the tests and attaches the debugger to them, so breakpoints in tests and in Reqnroll step definitions are hit.
 
 ## Using it
 
