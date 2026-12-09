@@ -51,8 +51,9 @@ export function killTree(child: ChildProcess): void {
 export function runProject(o: RunOptions): Promise<RunOutcome> {
   fs.mkdirSync(o.resultsDir, { recursive: true });
   const env: NodeJS.ProcessEnv = { ...process.env, DOTNET_NOLOGO: '1', DOTNET_CLI_UI_LANGUAGE: 'en', VSTEST_CONSOLE_LOCALE: '1033', ...o.env };
-  if (o.debug) env.VSTEST_HOST_DEBUG = '1';
-  else delete env.VSTEST_HOST_DEBUG;
+  // The test host waits for a debugger; VSTEST_DEBUG_NOBP stops it from also pausing in its own code once attached.
+  if (o.debug) { env.VSTEST_HOST_DEBUG = '1'; env.VSTEST_DEBUG_NOBP = '1'; }
+  else { delete env.VSTEST_HOST_DEBUG; delete env.VSTEST_DEBUG_NOBP; }
   const child = spawn(o.dotnet, testArgs(o), {
     cwd: path.dirname(o.project), env, detached: process.platform !== 'win32', windowsHide: true,
   });
