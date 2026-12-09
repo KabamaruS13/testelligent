@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="MSTestTests/MSTestTests.csproj" />
+  <Project Path="NUnitTests/NUnitTests.csproj" />
+  <Project Path="XUnitTests/XUnitTests.csproj" />
+</Solution>

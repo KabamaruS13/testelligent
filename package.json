@@ -1,0 +1,65 @@
+{
+  "name": "testelligent",
+  "displayName": "Testelligent: Test Runner & Explorer",
+  "description": "A Unit Tests window for .NET (xUnit, NUnit, MSTest) in the style of JetBrains Rider: test tree, sessions, run, debug, output and environment variables.",
+  "version": "0.1.0",
+  "publisher": "KabamaruS13",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KabamaruS13/testelligent.git"
+  },
+  "homepage": "https://github.com/KabamaruS13/testelligent#readme",
+  "bugs": {
+    "url": "https://github.com/KabamaruS13/testelligent/issues"
+  },
+  "private": true,
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Testing",
+    "Debuggers",
+    "Other"
+  ],
+  "keywords": [
+    "test",
+    "unit test",
+    "dotnet",
+    "xunit",
+    "nunit",
+    "mstest",
+    "rider",
+    "jetbrains",
+    "test explorer"
+  ],
+  "activationEvents": [
+    "workspaceContains:**/*.csproj"
+  ],
+  "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {},
+  "scripts": {
+    "build": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "check": "tsc -p .",
+    "test": "npm run check && node esbuild.js --tests && node --test \"out/test/unit/*.js\"",
+    "test:vscode": "npm run build && node esbuild.js --tests && node out/test/integration/run.js",
+    "vscode:prepublish": "npm run check && node esbuild.js --production",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/vscode": "^1.95.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}
