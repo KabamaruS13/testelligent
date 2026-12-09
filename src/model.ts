@@ -53,6 +53,8 @@ export interface ProjectInfo {
   framework?: Framework;
 }
 
+export interface ClassLocation { file: string; line: number; column: number }
+
 export const testId = (project: string, className: string, method: string) => `${project}|${className}.${method}`;
 
 /** Splits `Ns.Outer+Inner` into namespace and class path. */
@@ -81,7 +83,7 @@ export function refToString(r: Ref): string {
     case 'namespace': return `n:${r.project}|${r.namespace}`;
     case 'class': return `c:${r.project}|${r.className}`;
     case 'test': return `t:${r.id}`;
-    case 'case': return `k:${r.id}\u0000${r.name}`;
+    case 'case': return `k:${r.id}\u001f${r.name}`;
     case 'category': return `g:${r.category}`;
     case 'all': return 'all';
   }
@@ -95,7 +97,7 @@ export function parseRef(s: string): Ref | undefined {
     case 'n:': return bar < 0 ? undefined : { kind: 'namespace', project: body.slice(0, bar), namespace: body.slice(bar + 1) };
     case 'c:': return bar < 0 ? undefined : { kind: 'class', project: body.slice(0, bar), className: body.slice(bar + 1) };
     case 't:': return { kind: 'test', id: body };
-    case 'k:': { const z = body.indexOf('\u0000'); return z < 0 ? undefined : { kind: 'case', id: body.slice(0, z), name: body.slice(z + 1) }; }
+    case 'k:': { const z = body.indexOf('\u001f'); return z < 0 ? undefined : { kind: 'case', id: body.slice(0, z), name: body.slice(z + 1) }; }
     case 'g:': return { kind: 'category', category: body };
   }
   return s === 'all' ? { kind: 'all' } : undefined;
@@ -119,6 +121,8 @@ export class TestModel {
   /** Tests per project, keyed by test id. */
   private readonly testsByProject = new Map<string, Map<string, TestInfo>>();
   readonly states = new Map<string, TestState>();
+  /** Where classes are declared, keyed by `<project>|<Ns.Class>`. */
+  private readonly classLocations = new Map<string, ClassLocation>();
   private listeners: Listener[] = [];
   /** Bumped on every change, so views can tell whether to redraw. */
   version = 0;
@@ -151,8 +155,13 @@ export class TestModel {
   }
 
   /** Replaces the tests found in a project's source. Tests known only from results are kept. */
-  setProject(project: ProjectInfo, sourceTests: (SourceTest & { file: string })[]): void {
+  setProject(project: ProjectInfo, sourceTests: (SourceTest & { file: string })[], classes: ({ className: string } & ClassLocation)[] = []): void {
     this.projects.set(project.path, project);
+    for (const key of [...this.classLocations.keys()]) if (key.startsWith(project.path + '|')) this.classLocations.delete(key);
+    for (const c of classes) {
+      const key = `${project.path}|${c.className}`;
+      if (!this.classLocations.has(key)) this.classLocations.set(key, { file: c.file, line: c.line, column: c.column });
+    }
     const old = this.testsByProject.get(project.path);
     const next = new Map<string, TestInfo>();
     for (const s of sourceTests) {
@@ -171,6 +180,10 @@ export class TestModel {
     for (const [id, t] of old ?? []) if (t.fromResults && !next.has(id)) next.set(id, t);
     this.testsByProject.set(project.path, next);
     this.changed();
+  }
+
+  classLocation(project: string, className: string): ClassLocation | undefined {
+    return this.classLocations.get(`${project}|${className}`);
   }
 
   removeProject(path: string): void {

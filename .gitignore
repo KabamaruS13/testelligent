@@ -6,3 +6,5 @@ out/
 bin/
 obj/
 TestResults/
+media/codicon.css
+media/codicon.ttf

@@ -8,7 +8,14 @@ const production = process.argv.includes('--production');
 
 const common = { bundle: true, platform: 'node', target: 'node20', format: 'cjs', external: ['vscode', '@vscode/test-electron'], logLevel: 'info' };
 
+/** The panel's icon font comes from @vscode/codicons; webviews cannot use the workbench's own copy. */
+function copyCodicons() {
+  const from = path.join('node_modules', '@vscode', 'codicons', 'dist');
+  for (const f of ['codicon.css', 'codicon.ttf']) fs.copyFileSync(path.join(from, f), path.join('media', f));
+}
+
 async function main() {
+  copyCodicons();
   if (tests) {
     const entries = ['unit', 'integration'].flatMap(d =>
       fs.readdirSync(path.join('test', d)).filter(f => f.endsWith('.ts')).map(f => path.join('test', d, f)));
