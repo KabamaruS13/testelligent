@@ -18,7 +18,7 @@
       if (k === 'class') el.className = v;
       else if (k === 'text') el.textContent = v;
       else if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
-      else if (k === 'style') el.setAttribute('style', v);
+      else if (k === 'style') el.style.cssText = v; // the CSP blocks style attributes, not CSSOM
       else el.setAttribute(k, v === true ? '' : String(v));
     }
     for (const c of kids || []) if (c !== null && c !== undefined && c !== false) el.append(c);
@@ -133,7 +133,7 @@
     if (document.activeElement !== searchBox) searchBox.value = state.search;
     const group = h('select', { class: 'groupby', title: 'Group by', 'aria-label': 'Group by', onChange: (e) => send({ type: 'groupBy', value: e.target.value }) },
       state.groupByOptions.map(o => h('option', { value: o.value, selected: o.value === state.groupBy, text: o.label })));
-    toolbar.replaceChildren(
+    toolbar.replaceChildren(...[
       button('run', sel.length ? 'Run Selected Tests (Enter)' : 'Run Selected Tests', () => runSelected(false), { disabled: !sel.length, cls: 'run' }),
       button('debug-alt', 'Debug Selected Tests', () => runSelected(true), { disabled: !sel.length, cls: 'debug' }),
       button('run-all', session ? 'Run All Tests in Session' : 'Run All Tests', () => send({ type: 'runAll', debug: false }), { cls: 'run' }),
@@ -152,7 +152,7 @@
       button('collapse-all', 'Collapse All', () => expandAll(false)),
       button('refresh', 'Find Tests Again', () => send({ type: 'refresh' })),
       button('output', 'Show Run Output', () => send({ type: 'showOutput' })),
-    );
+    ].filter(Boolean));
   }
 
   function renderStatus() {
@@ -315,7 +315,7 @@
       null,
       first ? ['copy', 'Copy Name', () => send({ type: 'copy', text: first.node.label })] : null,
     ].filter((x, i, a) => x !== null || (i > 0 && a[i - 1] !== null));
-    menu.replaceChildren(...items.map(it => it ? h('button', { class: 'menu-item', role: 'menuitem', onClick: () => { closeMenu(); it[2](); } }, [icon(it[0]), h('span', { text: it[1] }), it[3] ? h('span', { class: 'key', text: it[3] }) : null]) : h('div', { class: 'menu-sep' })));
+    menu.replaceChildren(...items.filter(x => x !== undefined).map(it => it ? h('button', { class: 'menu-item', role: 'menuitem', onClick: () => { closeMenu(); it[2](); } }, [icon(it[0]), h('span', { text: it[1] }), it[3] ? h('span', { class: 'key', text: it[3] }) : null]) : h('div', { class: 'menu-sep' })));
     menu.hidden = false;
     const r = menu.getBoundingClientRect();
     menu.style.left = Math.min(x, window.innerWidth - r.width - 4) + 'px';

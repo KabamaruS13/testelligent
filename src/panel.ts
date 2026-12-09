@@ -147,7 +147,9 @@ export class UnitTestsPanel implements vscode.WebviewViewProvider, vscode.Dispos
     const n = this.findNode(id);
     if (!n) return undefined;
     const { model } = this.deps;
-    const lines = (text: string | undefined): Part[][] => (text ?? '').split('\n').map(l => linkify(l));
+    // Links show paths relative to the workspace; they still open the full path.
+    const short = (p: Part): Part => p.file ? { ...p, text: p.text.replace(p.file, vscode.workspace.asRelativePath(p.file, false)) } : p;
+    const lines = (text: string | undefined): Part[][] => (text ?? '').split('\n').map(l => linkify(l).map(short));
     const r = parseRef(n.ref);
     if (r?.kind === 'test' || r?.kind === 'case') {
       const t = model.test(r.id);

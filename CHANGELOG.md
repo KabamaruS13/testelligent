@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.1.0
+
+First version.
+
+- Unit Tests panel in the style of JetBrains Rider: test tree by project, namespace and class, with status, duration and counts.
+- Finds xUnit, NUnit and MSTest tests by reading C# source, so tests appear before the first build.
+- Run, debug, run all and rerun failed tests; stop a run.
+- Output pane with the failure message, clickable stack trace and the test's output.
+- Sessions: each run opens or reuses a session tab; lock a session to keep it; append tests to sessions.
+- Environment variables for the whole workspace and per session, each with an on/off switch.
+- Filter by result, search, and group by projects, namespaces, categories, outcome or a flat list.
+- Run icons beside tests in the editor and tests in VS Code's Testing view.

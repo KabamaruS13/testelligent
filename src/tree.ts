@@ -93,7 +93,7 @@ function testNode(t: TestInfo, model: TestModel, prefix: string, label: string):
     tests: 1, canOpen: t.file !== undefined,
   };
   if (s.results.length > 1 || (t.parameterized && s.results.length)) {
-    node.children = s.results.map(r => {
+    node.children = [...s.results].sort((a, b) => collator.compare(a.name, b.name)).map(r => {
       const cref = refToString({ kind: 'case', id: t.id, name: r.name });
       return {
         id: prefix + cref, ref: cref, kind: 'case' as const, label: caseLabel(r.name, t), status: r.outcome as Status,
