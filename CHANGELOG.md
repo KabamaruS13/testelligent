@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Debugging goes straight to your breakpoints. Before, the test host paused once in its own code right after the debugger attached, so each debug run needed an extra Continue.
+
 ## 0.1.0
 
 First version.
