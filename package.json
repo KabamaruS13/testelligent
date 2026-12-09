@@ -2,7 +2,7 @@
   "name": "testelligent",
   "displayName": "Testelligent: Test Runner & Explorer",
   "description": "A Unit Tests window for .NET (xUnit, NUnit, MSTest, Reqnroll) in the style of JetBrains Rider: test tree, sessions, run, debug, output and environment variables.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "KabamaruS13",
   "license": "MIT",
   "repository": {
