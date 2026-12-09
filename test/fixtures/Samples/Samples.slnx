@@ -1,5 +1,8 @@
 <Solution>
   <Project Path="MSTestTests/MSTestTests.csproj" />
   <Project Path="NUnitTests/NUnitTests.csproj" />
+  <Project Path="ReqnrollMSTest/ReqnrollMSTest.csproj" />
+  <Project Path="ReqnrollNUnit/ReqnrollNUnit.csproj" />
+  <Project Path="ReqnrollXUnit/ReqnrollXUnit.csproj" />
   <Project Path="XUnitTests/XUnitTests.csproj" />
 </Solution>

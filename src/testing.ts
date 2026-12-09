@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 import { stackLocations } from './dotnet/output';
-import { parseRef, refToString, type CaseResult, type Ref, type TestInfo, type TestModel } from './model';
+import { caseLine, parseRef, refToString, type CaseResult, type Ref, type TestInfo, type TestModel } from './model';
 import type { RunListener, RunRequest, RunSink } from './runs';
 import { caseLabel } from './tree';
 
@@ -75,19 +75,23 @@ export class TestingBridge implements vscode.Disposable, RunListener {
         t.classPath.forEach((name, i) => {
           const className = (t.namespace ? t.namespace + '.' : '') + t.classPath.slice(0, i + 1).join('+');
           const loc = this.model.classLocation(t.project, className);
-          const c = item(refToString({ kind: 'class', project: t.project, className }), name,
+          const c = item(refToString({ kind: 'class', project: t.project, className }), loc?.title ?? name,
             loc && vscode.Uri.file(loc.file), loc && new vscode.Range(loc.line, loc.column, loc.line, loc.column + name.length));
           add(parent, c);
           parent = c;
         });
         const uri = t.file ? vscode.Uri.file(t.file) : undefined;
-        const range = t.line !== undefined ? new vscode.Range(t.line, t.column ?? 0, t.line, (t.column ?? 0) + t.method.length) : undefined;
-        const ti = item(refToString({ kind: 'test', id: t.id }), t.method, uri, range);
+        const range = t.line !== undefined ? new vscode.Range(t.line, t.column ?? 0, t.line, (t.column ?? 0) + (t.title ?? t.method).length) : undefined;
+        const ti = item(refToString({ kind: 'test', id: t.id }), t.title ?? t.method, uri, range);
         ti.tags = t.categories.map(c => new vscode.TestTag(c));
         add(parent, ti);
         const state = this.model.state(t.id);
         if (t.parameterized && state.results.length) {
-          for (const r of state.results) add(ti, item(refToString({ kind: 'case', id: t.id, name: r.name }), caseLabel(r.name, t), uri, range));
+          for (const r of state.results) {
+            const line = caseLine(r.name, t);
+            const caseRange = line !== undefined && line !== t.line ? new vscode.Range(line, 0, line, 0) : range;
+            add(ti, item(refToString({ kind: 'case', id: t.id, name: r.name }), caseLabel(r.name, t), uri, caseRange));
+          }
         }
       }
     }
@@ -142,6 +146,10 @@ function message(r: CaseResult, t: TestInfo): vscode.TestMessage {
   const expected = /^\s*Expected:\s*(.*)$/m.exec(r.message ?? '')?.[1];
   const actual = /^\s*(?:Actual|But was):\s*(.*)$/m.exec(r.message ?? '')?.[1];
   const m = expected !== undefined && actual !== undefined ? vscode.TestMessage.diff(text, expected, actual) : new vscode.TestMessage(text);
+  if (t.bdd && t.file) { // a scenario fails at its line (or its example row) in the feature file
+    m.location = new vscode.Location(vscode.Uri.file(t.file), new vscode.Position(caseLine(r.name, t) ?? 0, 0));
+    return m;
+  }
   const frames = stackLocations(r.stackTrace ?? '');
   const frame = frames.find(f => f.file === t.file) ?? frames.find(f => fs.existsSync(f.file));
   if (frame) m.location = new vscode.Location(vscode.Uri.file(frame.file), new vscode.Position(Math.max(0, frame.line - 1), 0));

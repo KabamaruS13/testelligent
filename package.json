@@ -1,7 +1,7 @@
 {
   "name": "testelligent",
   "displayName": "Testelligent: Test Runner & Explorer",
-  "description": "A Unit Tests window for .NET (xUnit, NUnit, MSTest) in the style of JetBrains Rider: test tree, sessions, run, debug, output and environment variables.",
+  "description": "A Unit Tests window for .NET (xUnit, NUnit, MSTest, Reqnroll) in the style of JetBrains Rider: test tree, sessions, run, debug, output and environment variables.",
   "version": "0.1.0",
   "publisher": "KabamaruS13",
   "license": "MIT",
@@ -32,7 +32,11 @@
     "mstest",
     "rider",
     "jetbrains",
-    "test explorer"
+    "test explorer",
+    "reqnroll",
+    "specflow",
+    "bdd",
+    "gherkin"
   ],
   "activationEvents": [
     "workspaceContains:**/*.csproj"
@@ -141,22 +145,22 @@
         },
         {
           "command": "testelligent.runContext",
-          "when": "editorLangId == csharp"
+          "when": "editorLangId == csharp || resourceExtname == .feature"
         },
         {
           "command": "testelligent.debugContext",
-          "when": "editorLangId == csharp"
+          "when": "editorLangId == csharp || resourceExtname == .feature"
         }
       ],
       "editor/context": [
         {
           "command": "testelligent.runContext",
-          "when": "editorLangId == csharp",
+          "when": "editorLangId == csharp || resourceExtname == .feature",
           "group": "testelligent@1"
         },
         {
           "command": "testelligent.debugContext",
-          "when": "editorLangId == csharp",
+          "when": "editorLangId == csharp || resourceExtname == .feature",
           "group": "testelligent@2"
         }
       ],

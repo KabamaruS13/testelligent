@@ -205,7 +205,7 @@
       }, [
         h('span', { class: `twistie codicon ${hasKids ? (open ? 'codicon-chevron-down' : 'codicon-chevron-right') : ''}`, 'data-toggle': hasKids ? '1' : undefined }),
         status(node.status, node.outdated),
-        kindIcon[node.kind] ? icon(kindIcon[node.kind], 'kind') : null,
+        node.gherkin && node.kind === 'class' ? icon('book', 'kind') : kindIcon[node.kind] ? icon(kindIcon[node.kind], 'kind') : null,
         h('span', { class: 'label', text: node.label, title: node.label }),
         node.detail ? h('span', { class: 'detail', text: node.detail }) : null,
         node.kind !== 'test' && node.kind !== 'case' ? h('span', { class: 'detail', text: `${node.tests} test${node.tests === 1 ? '' : 's'}` }) : null,

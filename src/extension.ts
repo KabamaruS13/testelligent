@@ -16,8 +16,8 @@ export function describeRefs(refs: readonly Ref[], model: TestModel): string {
       case 'all': return 'All Tests';
       case 'project': return model.projects.get(r.project)?.name ?? 'Project';
       case 'namespace': return r.namespace;
-      case 'class': return r.className.slice(r.className.lastIndexOf('.') + 1).replace(/\+/g, '.');
-      case 'test': case 'case': { const t = model.test(r.id); return t ? `${t.classPath.at(-1)}.${t.method}` : 'Test'; }
+      case 'class': return model.classLocation(r.project, r.className)?.title ?? r.className.slice(r.className.lastIndexOf('.') + 1).replace(/\+/g, '.');
+      case 'test': case 'case': { const t = model.test(r.id); return t ? t.title ?? `${t.classPath.at(-1)}.${t.method}` : 'Test'; }
       case 'category': return r.category || 'No Category';
     }
   };

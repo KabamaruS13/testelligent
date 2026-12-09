@@ -9,24 +9,29 @@ export interface TestProject {
   name: string;
   dir: string;
   framework?: Framework;
+  /** Namespace the project's generated code lives in: `<RootNamespace>`, or the project name. */
+  rootNamespace: string;
+  /** Set for Reqnroll and SpecFlow projects, whose scenarios in `.feature` files become tests. */
+  bdd?: 'reqnroll' | 'specflow';
 }
 
 const skippedDirs = new Set(['bin', 'obj', 'node_modules', '.git', '.vs', '.idea', '.vscode', 'TestResults', 'packages']);
 
 /** Decides from the project file whether it is a test project and which framework it uses. */
-export function classifyProject(xml: string): { isTest: boolean; framework?: Framework } {
+export function classifyProject(xml: string): { isTest: boolean; framework?: Framework; bdd?: 'reqnroll' | 'specflow' } {
   const refs = [...xml.matchAll(/<PackageReference\b[^>]*\bInclude\s*=\s*"([^"]+)"/gi)].map(m => m[1].toLowerCase());
   const sdk = /<Project\b[^>]*\bSdk\s*=\s*"([^"]+)"/i.exec(xml)?.[1].toLowerCase() ?? '';
   const sdks = [...xml.matchAll(/<Sdk\b[^>]*\bName\s*=\s*"([^"]+)"/gi)].map(m => m[1].toLowerCase());
   const has = (...names: string[]) => refs.some(r => names.includes(r));
   let framework: Framework | undefined;
-  if (has('xunit', 'xunit.core', 'xunit.v3', 'xunit.v3.core')) framework = 'xunit';
-  else if (has('nunit', 'nunit3testadapter')) framework = 'nunit';
-  else if (has('mstest', 'mstest.testframework', 'mstest.testadapter') || sdk.startsWith('mstest.sdk') || sdks.some(s => s.startsWith('mstest.sdk'))) framework = 'mstest';
+  if (has('xunit', 'xunit.core', 'xunit.v3', 'xunit.v3.core', 'reqnroll.xunit', 'reqnroll.xunit.v3', 'specflow.xunit')) framework = 'xunit';
+  else if (has('nunit', 'nunit3testadapter', 'reqnroll.nunit', 'specflow.nunit')) framework = 'nunit';
+  else if (has('mstest', 'mstest.testframework', 'mstest.testadapter', 'reqnroll.mstest', 'specflow.mstest') || sdk.startsWith('mstest.sdk') || sdks.some(s => s.startsWith('mstest.sdk'))) framework = 'mstest';
+  const bdd = refs.some(r => r.startsWith('reqnroll')) ? 'reqnroll' as const : refs.some(r => r.startsWith('specflow')) ? 'specflow' as const : undefined;
   const explicit = /<IsTestProject>\s*(true|false)\s*<\/IsTestProject>/i.exec(xml)?.[1].toLowerCase();
   if (explicit === 'false') return { isTest: false };
   const isTest = explicit === 'true' || !!framework || has('microsoft.net.test.sdk');
-  return { isTest, framework };
+  return bdd ? { isTest, framework, bdd } : { isTest, framework };
 }
 
 /** Walks a folder for .csproj files, skipping build output and tool folders. */
@@ -51,13 +56,15 @@ export function findProjectFiles(root: string): string[] {
 export function readTestProject(file: string): TestProject | undefined {
   let xml: string;
   try { xml = fs.readFileSync(file, 'utf8'); } catch { return undefined; }
-  const { isTest, framework } = classifyProject(xml);
+  const { isTest, framework, bdd } = classifyProject(xml);
   if (!isTest) return undefined;
-  return { path: file, name: path.basename(file, '.csproj'), dir: path.dirname(file), framework };
+  const name = path.basename(file, '.csproj');
+  const rootNamespace = /<RootNamespace>\s*([^<]+?)\s*<\/RootNamespace>/i.exec(xml)?.[1] ?? name.replace(/ /g, '_');
+  return { path: file, name, dir: path.dirname(file), framework, rootNamespace, ...(bdd ? { bdd } : {}) };
 }
 
 /**
- * The C# files that belong to a project: everything under its folder, except build output
+ * The C# and feature files that belong to a project: everything under its folder, except build output
  * and folders that hold another project (SDK-style projects include **\/*.cs by default).
  */
 export function projectSourceFiles(projectDir: string, allProjectDirs: readonly string[]): string[] {
@@ -70,7 +77,7 @@ export function projectSourceFiles(projectDir: string, allProjectDirs: readonly 
       const full = path.join(dir, e.name);
       if (e.isDirectory()) {
         if (!skippedDirs.has(e.name) && !e.name.startsWith('.') && !others.has(full)) walk(full);
-      } else if (e.isFile() && e.name.endsWith('.cs')) {
+      } else if (e.isFile() && (e.name.endsWith('.cs') || e.name.endsWith('.feature'))) {
         files.push(full);
       }
     }

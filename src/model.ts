@@ -1,5 +1,6 @@
 /** Tests, their last results and what is running. Plain TypeScript, no VS Code. */
 
+import { exampleFor, exampleLabel, type ExampleRow } from './bdd/gherkin';
 import type { SourceTest, Framework } from './dotnet/csharp';
 import type { Selector } from './dotnet/filter';
 import { methodOf, type Outcome, type TrxResult } from './dotnet/trx';
@@ -22,6 +23,24 @@ export interface TestInfo {
   parameterized: boolean;
   /** Known only because a run reported it (for example a test inherited from a base class). */
   fromResults?: boolean;
+  /** A readable name, such as a Gherkin scenario's title. */
+  title?: string;
+  /** For Gherkin scenarios: the examples of an outline, to name and locate each case. */
+  bdd?: { header: string[]; examples: ExampleRow[] };
+}
+
+/** A label for one result of a test: an outline's example row, or the adapter's name without the class. */
+export function caseLabel(name: string, t: TestInfo): string {
+  if (t.bdd) {
+    const row = exampleFor(name, t.bdd);
+    if (row) return exampleLabel(t.bdd.header, row);
+  }
+  return name.startsWith(t.className + '.') ? name.slice(t.className.length + 1) : name;
+}
+
+/** Zero-based line of one result of a test: an outline's example row, or the test itself. */
+export function caseLine(name: string, t: TestInfo): number | undefined {
+  return (t.bdd && exampleFor(name, t.bdd)?.line) ?? t.line;
 }
 
 export interface CaseResult {
@@ -51,9 +70,10 @@ export interface ProjectInfo {
   path: string;
   name: string;
   framework?: Framework;
+  bdd?: 'reqnroll' | 'specflow';
 }
 
-export interface ClassLocation { file: string; line: number; column: number }
+export interface ClassLocation { file: string; line: number; column: number; /** Shown instead of the class name, e.g. a feature's title. */ title?: string }
 
 export const testId = (project: string, className: string, method: string) => `${project}|${className}.${method}`;
 
@@ -155,12 +175,12 @@ export class TestModel {
   }
 
   /** Replaces the tests found in a project's source. Tests known only from results are kept. */
-  setProject(project: ProjectInfo, sourceTests: (SourceTest & { file: string })[], classes: ({ className: string } & ClassLocation)[] = []): void {
+  setProject(project: ProjectInfo, sourceTests: (SourceTest & { file: string; title?: string; bdd?: TestInfo['bdd'] })[], classes: ({ className: string } & ClassLocation)[] = []): void {
     this.projects.set(project.path, project);
     for (const key of [...this.classLocations.keys()]) if (key.startsWith(project.path + '|')) this.classLocations.delete(key);
     for (const c of classes) {
       const key = `${project.path}|${c.className}`;
-      if (!this.classLocations.has(key)) this.classLocations.set(key, { file: c.file, line: c.line, column: c.column });
+      if (!this.classLocations.has(key)) this.classLocations.set(key, { file: c.file, line: c.line, column: c.column, title: c.title });
     }
     const old = this.testsByProject.get(project.path);
     const next = new Map<string, TestInfo>();
@@ -175,6 +195,7 @@ export class TestModel {
       next.set(id, {
         id, project: project.path, namespace: s.namespace, classPath: s.classPath, className: s.className, method: s.method,
         file: s.file, line: s.line, column: s.column, categories: s.categories, parameterized: s.parameterized,
+        ...(s.title !== undefined ? { title: s.title } : {}), ...(s.bdd ? { bdd: s.bdd } : {}),
       });
     }
     for (const [id, t] of old ?? []) if (t.fromResults && !next.has(id)) next.set(id, t);
@@ -245,6 +266,8 @@ export class TestModel {
   matchLive(name: string, candidates: readonly TestInfo[]): TestInfo | undefined {
     const exact = candidates.filter(t => { const fqn = `${t.className}.${t.method}`; return name === fqn || name.startsWith(fqn + '(') || name.startsWith(fqn + ' ('); });
     if (exact.length === 1) return exact[0];
+    const titled = candidates.filter(t => t.title && (name === t.title || name.startsWith(t.title + '(')));
+    if (titled.length === 1) return titled[0];
     const method = methodOf(name.slice(name.lastIndexOf('.', name.search(/[( ]|$/)) + 1));
     const byMethod = candidates.filter(t => t.method === method);
     return byMethod.length === 1 ? byMethod[0] : undefined;
@@ -285,7 +308,8 @@ export class TestModel {
     for (const [id, list] of grouped) {
       const t = tests.get(id)!;
       this.live.delete(id);
-      if (list.length > 1 || list[0].name !== t.method) t.parameterized = true;
+      // Scenarios are named by their titles; whether they have cases is known from the feature file.
+      if (!t.bdd && (list.length > 1 || list[0].name !== t.method)) t.parameterized = true;
       this.states.set(id, {
         status: aggregate(list), results: list, durationMs: list.reduce((a, r) => a + r.durationMs, 0), finishedAt: now,
       });

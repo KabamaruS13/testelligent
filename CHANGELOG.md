@@ -12,3 +12,4 @@ First version.
 - Environment variables for the whole workspace and per session, each with an on/off switch.
 - Filter by result, search, and group by projects, namespaces, categories, outcome or a flat list.
 - Run icons beside tests in the editor and tests in VS Code's Testing view.
+- Reqnroll: scenarios from `.feature` files, with example rows of outlines as separate results, tags as categories and run icons in feature files.

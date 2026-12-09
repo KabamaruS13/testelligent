@@ -13,13 +13,19 @@ const samples = path.resolve(__dirname, '../../../test/fixtures/Samples');
 
 test('finds and classifies the sample test projects', () => {
   const files = findProjectFiles(samples);
-  assert.deepEqual(files.map(f => path.relative(samples, f)), ['MSTestTests/MSTestTests.csproj', 'NUnitTests/NUnitTests.csproj', 'XUnitTests/XUnitTests.csproj']);
-  assert.deepEqual(files.map(f => readTestProject(f)!.framework), ['mstest', 'nunit', 'xunit']);
+  assert.deepEqual(files.map(f => path.relative(samples, f)), [
+    'MSTestTests/MSTestTests.csproj', 'NUnitTests/NUnitTests.csproj', 'ReqnrollMSTest/ReqnrollMSTest.csproj',
+    'ReqnrollNUnit/ReqnrollNUnit.csproj', 'ReqnrollXUnit/ReqnrollXUnit.csproj', 'XUnitTests/XUnitTests.csproj']);
+  assert.deepEqual(files.map(f => readTestProject(f)!.framework), ['mstest', 'nunit', 'mstest', 'nunit', 'xunit', 'xunit']);
+  assert.deepEqual(files.map(f => readTestProject(f)!.bdd ?? '-'), ['-', '-', 'reqnroll', 'reqnroll', 'reqnroll', '-']);
+  assert.equal(readTestProject(files[2])!.rootNamespace, 'ReqnrollMSTest');
 });
 
 test('classifies project files', () => {
   assert.deepEqual(classifyProject('<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Newtonsoft.Json" /></ItemGroup></Project>'), { isTest: false, framework: undefined });
   assert.deepEqual(classifyProject('<Project Sdk="MSTest.Sdk/3.6.0"></Project>'), { isTest: true, framework: 'mstest' });
+  assert.deepEqual(classifyProject('<Project><ItemGroup><PackageReference Include="Reqnroll.xUnit" /></ItemGroup></Project>'), { isTest: true, framework: 'xunit', bdd: 'reqnroll' });
+  assert.deepEqual(classifyProject('<Project><ItemGroup><PackageReference Include="SpecFlow.NUnit" /></ItemGroup></Project>'), { isTest: true, framework: 'nunit', bdd: 'specflow' });
   assert.deepEqual(classifyProject('<Project><ItemGroup><PackageReference Include="xunit.v3" Version="1" /></ItemGroup></Project>'), { isTest: true, framework: 'xunit' });
   assert.deepEqual(classifyProject('<Project><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>'), { isTest: true, framework: undefined });
   assert.deepEqual(classifyProject('<Project><PropertyGroup><IsTestProject>false</IsTestProject></PropertyGroup><ItemGroup><PackageReference Include="NUnit" /></ItemGroup></Project>'), { isTest: false });

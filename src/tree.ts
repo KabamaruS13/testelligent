@@ -1,6 +1,8 @@
 /** Builds the Unit Tests tree for the panel: grouping, filtering, counts. Plain TypeScript. */
 
-import { refToString, type Status, type TestInfo, type TestModel, type TestState } from './model';
+import { caseLabel, caseLine, refToString, type CaseResult, type Status, type TestInfo, type TestModel, type TestState } from './model';
+
+export { caseLabel };
 
 export type GroupBy = 'project' | 'namespace' | 'category' | 'outcome' | 'flat';
 
@@ -35,6 +37,8 @@ export interface ViewNode {
   /** Test ids under the node, for groups whose ref cannot name them (outcome groups). */
   testIds?: string[];
   canOpen: boolean;
+  /** A Gherkin feature (class) or scenario (test), for its icon. */
+  gherkin?: boolean;
   children?: ViewNode[];
 }
 
@@ -77,7 +81,7 @@ const order = (n: ViewNode) => (n.kind === 'test' || n.kind === 'case' ? 1 : 0);
 export function matchesSearch(t: TestInfo, query: string): boolean {
   if (!query) return true;
   const q = query.toLowerCase();
-  return `${t.className}.${t.method}`.toLowerCase().includes(q) || t.categories.some(c => c.toLowerCase().includes(q));
+  return `${t.className}.${t.method}`.toLowerCase().includes(q) || !!t.title?.toLowerCase().includes(q) || t.categories.some(c => c.toLowerCase().includes(q));
 }
 
 function visible(state: TestState, filter: StatusFilter): boolean {
@@ -90,10 +94,12 @@ function testNode(t: TestInfo, model: TestModel, prefix: string, label: string):
   const ref = refToString({ kind: 'test', id: t.id });
   const node: ViewNode = {
     id: prefix + ref, ref, kind: 'test', label, status: s.status, durationMs: s.durationMs, outdated: s.outdated,
-    tests: 1, canOpen: t.file !== undefined,
+    tests: 1, canOpen: t.file !== undefined, gherkin: t.bdd ? true : undefined,
   };
   if (s.results.length > 1 || (t.parameterized && s.results.length)) {
-    node.children = [...s.results].sort((a, b) => collator.compare(a.name, b.name)).map(r => {
+    // Gherkin example rows keep the order of the feature file; other cases sort by name.
+    const order = t.bdd ? (a: CaseResult, b: CaseResult) => (caseLine(a.name, t) ?? 0) - (caseLine(b.name, t) ?? 0) : (a: CaseResult, b: CaseResult) => collator.compare(a.name, b.name);
+    node.children = [...s.results].sort(order).map(r => {
       const cref = refToString({ kind: 'case', id: t.id, name: r.name });
       return {
         id: prefix + cref, ref: cref, kind: 'case' as const, label: caseLabel(r.name, t), status: r.outcome as Status,
@@ -102,13 +108,6 @@ function testNode(t: TestInfo, model: TestModel, prefix: string, label: string):
     });
   }
   return node;
-}
-
-/** Shortens `Ns.Class.Method(a: 1)` or `Method(a: 1)` to what follows the method name, or the whole name. */
-export function caseLabel(name: string, t: TestInfo): string {
-  let n = name;
-  if (n.startsWith(t.className + '.')) n = n.slice(t.className.length + 1);
-  return n;
 }
 
 function group(kind: NodeKind, id: string, ref: string, label: string, children: ViewNode[], detail?: string): ViewNode {
@@ -133,18 +132,21 @@ function classNodes(tests: TestInfo[], model: TestModel, prefix: string, qualify
       const key = t.project + '|' + className;
       let d = level.get(key);
       if (!d) {
-        const label = i === 0 && qualify && t.namespace ? `${t.namespace}.${name}` : name;
+        const title = model.classLocation(t.project, className)?.title;
+        const label = title ?? (i === 0 && qualify && t.namespace ? `${t.namespace}.${name}` : name);
         d = { className, project: t.project, label, tests: [], inner: new Map() };
         level.set(key, d);
       }
       draft = d;
       level = d.inner;
     });
-    draft!.tests.push(testNode(t, model, prefix, t.method));
+    draft!.tests.push(testNode(t, model, prefix, t.title ?? t.method));
   }
   const build = (d: Draft): ViewNode => {
     const ref = refToString({ kind: 'class', project: d.project, className: d.className });
-    return group('class', prefix + ref, ref, d.label, [...d.tests, ...[...d.inner.values()].map(build)]);
+    const node = group('class', prefix + ref, ref, d.label, [...d.tests, ...[...d.inner.values()].map(build)]);
+    if (model.classLocation(d.project, d.className)?.title !== undefined) node.gherkin = true;
+    return node;
   };
   return [...roots.values()].map(build);
 }
@@ -213,7 +215,7 @@ export function buildTree(tests: readonly TestInfo[], model: TestModel, o: TreeO
       return roots; // keep the outcome order
     }
     case 'flat':
-      roots = shown.map(t => testNode(t, model, '', `${t.className}.${t.method}`));
+      roots = shown.map(t => testNode(t, model, '', t.title ? `${model.classLocation(t.project, t.className)?.title ?? t.className} › ${t.title}` : `${t.className}.${t.method}`));
       break;
   }
   return roots.sort(byLabel);

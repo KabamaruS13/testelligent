@@ -36,10 +36,14 @@ export async function run(): Promise<void> {
   const status = (proj: string, cls: string, method: string) => model.state(id(proj, cls, method)).status;
   const finished = () => until('the run to finish', () => !runs.running, 180_000);
 
-  await step('finds the three sample projects and their tests', async () => {
+  await step('finds the six sample projects and their tests, scenarios included', async () => {
     await discovery.ready;
-    assert.deepEqual([...model.projects.values()].map(p => `${p.name}:${p.framework}`).sort(), ['MSTestTests:mstest', 'NUnitTests:nunit', 'XUnitTests:xunit']);
-    assert.equal(model.allTests().length, 16);
+    assert.deepEqual([...model.projects.values()].map(p => `${p.name}:${p.framework}`).sort(), [
+      'MSTestTests:mstest', 'NUnitTests:nunit', 'ReqnrollMSTest:mstest', 'ReqnrollNUnit:nunit', 'ReqnrollXUnit:xunit', 'XUnitTests:xunit']);
+    assert.equal(model.allTests().length, 16 + 3 * 9);
+    const scenario = model.test(id('ReqnrollXUnit', 'ReqnrollXUnit.Features.CalculatorFeature', 'AddTwoNumbers'))!;
+    assert.equal(scenario.title, 'Add two numbers');
+    assert.match(scenario.file!, /Calculator\.feature$/);
   });
 
   await step('every command in the manifest is registered', async () => {
@@ -68,6 +72,18 @@ export async function run(): Promise<void> {
     assert.match(model.state(id('XUnitTests', 'Samples.XUnit.CalculatorTests', 'Adds')).results[0].stdout ?? '', /adding 2 and 2/);
     assert.equal(sessions.all.length, 1);
     assert.equal(sessions.active?.name, 'All Tests');
+  });
+
+  await step('records Reqnroll scenario results, with one case per example row', async () => {
+    for (const proj of ['ReqnrollXUnit', 'ReqnrollNUnit', 'ReqnrollMSTest']) {
+      const cls = `${proj}.Features.CalculatorFeature`;
+      assert.equal(status(proj, cls, 'AddTwoNumbers'), 'passed', proj);
+      assert.equal(status(proj, cls, 'AddingGoesWrong'), 'failed', proj);
+      assert.equal(status(proj, cls, 'NotReadyYet'), 'skipped', proj);
+      assert.equal(model.state(id(proj, cls, 'AddAAndB')).results.length, 3, proj);
+      assert.equal(status(proj, `${proj}.Features.Math.RoundingPrecisionV2Feature`, 'UnicodeCafeWithSpaces_And_Snake_Case'), 'passed', proj);
+    }
+    assert.ok(model.allTests().every(t => !t.fromResults), 'every result matched a known test');
   });
 
   await step('workspace environment variables reach the tests; rerun failed runs only failures', async () => {
@@ -118,6 +134,23 @@ export async function run(): Promise<void> {
     assert.equal(sessions.all.length, 2);
     assert.equal(sessions.active?.name, 'CalculatorTests');
     assert.equal(sessions.all[0].name, 'CalculatorTests.Adds');
+  });
+
+  await step('runs the scenario at the cursor in a feature file', async () => {
+    const file = path.join(root, 'ReqnrollNUnit', 'Features', 'Calculator.feature');
+    const doc = await vscode.workspace.openTextDocument(file);
+    const line = doc.getText().split('\n').findIndex(l => l.includes('| 2 | 2 | 5'));
+    const editor = await vscode.window.showTextDocument(doc);
+    editor.selection = new vscode.Selection(line, 3, line, 3);
+    const outline = id('ReqnrollNUnit', 'ReqnrollNUnit.Features.CalculatorFeature', 'AddAAndB');
+    const other = id('ReqnrollNUnit', 'ReqnrollNUnit.Features.CalculatorFeature', 'AddTwoNumbers');
+    const before = model.state(outline).finishedAt!;
+    const otherBefore = model.state(other).finishedAt;
+    await vscode.commands.executeCommand('testelligent.runContext');
+    await finished();
+    assert.ok(model.state(outline).finishedAt! > before);
+    assert.equal(model.state(other).finishedAt, otherBefore);
+    assert.equal(sessions.active?.name, 'Add <a> and <b>');
   });
 
   await step('runs through VS Code\'s Testing API', async () => {

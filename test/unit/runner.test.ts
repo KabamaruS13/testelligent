@@ -6,6 +6,9 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { buildFilter } from '../../src/dotnet/filter';
 import { runProject, buildProject, testArgs } from '../../src/dotnet/runner';
+import { featureTests, parseFeature } from '../../src/bdd/gherkin';
+import { scanCSharp } from '../../src/dotnet/csharp';
+import { TestModel, caseLabel } from '../../src/model';
 import type { LiveResult } from '../../src/dotnet/output';
 
 /** Runs the real sample projects with `dotnet test`. Set TESTELLIGENT_SKIP_DOTNET=1 to skip. */
@@ -92,6 +95,64 @@ test('reports build errors', { skip }, async () => {
     const r = await buildProject({ dotnet, project: path.join(dir, 'Broken.csproj'), env: {} });
     assert.notEqual(r.exitCode, 0);
     assert.ok(r.errors.some(e => /Broken\.cs\(\d+,\d+\): error CS/.test(e)), r.errors.join('\n'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+for (const project of ['ReqnrollXUnit', 'ReqnrollNUnit', 'ReqnrollMSTest']) {
+  test(`${project}: feature files name the same tests Reqnroll generated`, { skip }, () => {
+    for (const rel of ['Features/Calculator.feature', 'Features/Math/Rounding.feature']) {
+      const file = path.join(samples, project, rel);
+      const fromFeature = featureTests(parseFeature(fs.readFileSync(file, 'utf8'))!, project, path.dirname(rel).split('/'));
+      const generated = scanCSharp(fs.readFileSync(file + '.cs', 'utf8'));
+      assert.deepEqual(fromFeature.tests.map(t => `${t.className}.${t.method}`), generated.tests.map(t => `${t.className}.${t.method}`), rel);
+      assert.deepEqual(fromFeature.tests.map(t => t.parameterized), generated.tests.map(t => t.parameterized), rel);
+    }
+  });
+
+  test(`${project}: runs scenarios and matches every result to a scenario and example row`, { skip }, async () => {
+    const dir = tmp();
+    try {
+      const proj = path.join(samples, project, `${project}.csproj`);
+      const m = new TestModel();
+      const features = ['Features/Calculator.feature', 'Features/Math/Rounding.feature'].map(rel => {
+        const file = path.join(samples, project, rel);
+        return { file, f: featureTests(parseFeature(fs.readFileSync(file, 'utf8'))!, project, path.dirname(rel).split('/')) };
+      });
+      m.setProject({ path: proj, name: project, bdd: 'reqnroll' }, features.flatMap(x => x.f.tests.map(t => ({ ...t, file: x.file }))),
+        features.map(x => ({ className: x.f.className, file: x.file, line: x.f.line, column: x.f.column, title: x.f.title })));
+      const live: string[] = [];
+      const r = await runProject({ dotnet, project: proj, env: { TESTELLIGENT_SAMPLE: 'on' }, resultsDir: dir, build: false, debug: false,
+        onLive: l => { const t = m.matchLive(l.name, m.allTests()); if (t) live.push(t.method); } });
+      m.applyResults(proj, r.trx.results, m.allTests());
+      assert.ok(m.allTests().every(t => !t.fromResults), 'no result is left unmatched');
+      const state = (method: string) => m.state(m.allTests().find(t => t.method === method)!.id);
+      assert.equal(state('AddTwoNumbers').status, 'passed');
+      assert.equal(state('AddingGoesWrong').status, 'failed');
+      assert.equal(state('NotReadyYet').status, 'skipped');
+      assert.equal(state('ReadsTheEnvironment').status, 'passed');
+      assert.equal(state('_2_5RoundsTo2').status, 'passed');
+      assert.equal(state('AddTwoNumbers').results.length, 1);
+      const outline = m.allTests().find(t => t.method === 'AddAAndB')!;
+      assert.deepEqual(state('AddAAndB').results.map(x => `${caseLabel(x.name, outline)} ${x.outcome}`).sort(),
+        ['a: -1, b: -2, sum: -3 passed', 'a: 1, b: 2, sum: 3 passed', 'a: 2, b: 2, sum: 5 failed']);
+      assert.equal(new Set(live).size, 9, `live lines matched: ${[...new Set(live)].join(', ')}`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+test('filters a Reqnroll scenario and an outline in NUnit', { skip }, async () => {
+  const dir = tmp();
+  try {
+    const filter = buildFilter([
+      { kind: 'test', className: 'ReqnrollNUnit.Features.CalculatorFeature', method: 'AddAAndB', parameterized: true },
+      { kind: 'test', className: 'ReqnrollNUnit.Features.Math.RoundingPrecisionV2Feature', method: '_2_5RoundsTo2' },
+    ]);
+    const r = await runProject({ dotnet, project: path.join(samples, 'ReqnrollNUnit/ReqnrollNUnit.csproj'), env: {}, resultsDir: dir, build: false, debug: false, filter });
+    assert.deepEqual(r.trx.results.map(x => x.method).sort(), ['AddAAndB', 'AddAAndB', 'AddAAndB', '_2_5RoundsTo2']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
