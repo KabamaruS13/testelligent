@@ -1,0 +1,264 @@
+{
+  "name": "testelligent",
+  "displayName": "Testelligent: Test Runner & Explorer",
+  "description": "A Unit Tests window for .NET (xUnit, NUnit, MSTest, Reqnroll) in the style of JetBrains Rider: test tree, sessions, run, debug, output and environment variables.",
+  "version": "0.1.0",
+  "publisher": "KabamaruS13",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KabamaruS13/testelligent.git"
+  },
+  "homepage": "https://github.com/KabamaruS13/testelligent#readme",
+  "bugs": {
+    "url": "https://github.com/KabamaruS13/testelligent/issues"
+  },
+  "private": true,
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Testing",
+    "Debuggers",
+    "Other"
+  ],
+  "keywords": [
+    "test",
+    "unit test",
+    "dotnet",
+    "xunit",
+    "nunit",
+    "mstest",
+    "rider",
+    "jetbrains",
+    "test explorer",
+    "reqnroll",
+    "specflow",
+    "bdd",
+    "gherkin"
+  ],
+  "activationEvents": [
+    "workspaceContains:**/*.csproj"
+  ],
+  "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "viewsContainers": {
+      "panel": [
+        {
+          "id": "testelligent",
+          "title": "Unit Tests",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "testelligent": [
+        {
+          "id": "testelligent.unitTests",
+          "name": "Unit Tests",
+          "type": "webview",
+          "icon": "media/activity.svg",
+          "contextualTitle": "Unit Tests"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "testelligent.showPanel",
+        "title": "Show Unit Tests",
+        "category": "Testelligent",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "testelligent.runAll",
+        "title": "Run All Tests",
+        "category": "Testelligent",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "testelligent.debugAll",
+        "title": "Debug All Tests",
+        "category": "Testelligent",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "testelligent.runContext",
+        "title": "Run Unit Tests",
+        "category": "Testelligent",
+        "icon": "$(run)"
+      },
+      {
+        "command": "testelligent.debugContext",
+        "title": "Debug Unit Tests",
+        "category": "Testelligent",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "testelligent.rerunFailed",
+        "title": "Rerun Failed Tests",
+        "category": "Testelligent",
+        "icon": "$(run-errors)"
+      },
+      {
+        "command": "testelligent.runSession",
+        "title": "Run Current Session",
+        "category": "Testelligent",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "testelligent.stop",
+        "title": "Stop Tests",
+        "category": "Testelligent",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "testelligent.refresh",
+        "title": "Find Tests Again",
+        "category": "Testelligent",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "testelligent.newSession",
+        "title": "New Unit Test Session",
+        "category": "Testelligent",
+        "icon": "$(add)"
+      },
+      {
+        "command": "testelligent.showOutput",
+        "title": "Show Test Output",
+        "category": "Testelligent",
+        "icon": "$(output)"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "testelligent.stop",
+          "when": "testelligent.running"
+        },
+        {
+          "command": "testelligent.runContext",
+          "when": "editorLangId == csharp || resourceExtname == .feature"
+        },
+        {
+          "command": "testelligent.debugContext",
+          "when": "editorLangId == csharp || resourceExtname == .feature"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "testelligent.runContext",
+          "when": "editorLangId == csharp || resourceExtname == .feature",
+          "group": "testelligent@1"
+        },
+        {
+          "command": "testelligent.debugContext",
+          "when": "editorLangId == csharp || resourceExtname == .feature",
+          "group": "testelligent@2"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "testelligent.runAll",
+          "when": "view == testelligent.unitTests",
+          "group": "navigation@1"
+        },
+        {
+          "command": "testelligent.stop",
+          "when": "view == testelligent.unitTests && testelligent.running",
+          "group": "navigation@2"
+        },
+        {
+          "command": "testelligent.newSession",
+          "when": "view == testelligent.unitTests",
+          "group": "navigation@3"
+        },
+        {
+          "command": "testelligent.debugAll",
+          "when": "view == testelligent.unitTests",
+          "group": "1_run@1"
+        },
+        {
+          "command": "testelligent.rerunFailed",
+          "when": "view == testelligent.unitTests",
+          "group": "1_run@2"
+        },
+        {
+          "command": "testelligent.refresh",
+          "when": "view == testelligent.unitTests",
+          "group": "2_other@1"
+        },
+        {
+          "command": "testelligent.showOutput",
+          "when": "view == testelligent.unitTests",
+          "group": "2_other@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Testelligent",
+      "properties": {
+        "testelligent.dotnetPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the `dotnet` command. Empty uses `dotnet` from your PATH."
+        },
+        "testelligent.buildBeforeRun": {
+          "type": "boolean",
+          "default": true,
+          "description": "Build test projects before running their tests."
+        },
+        "testelligent.parallelProjects": {
+          "type": "number",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 32,
+          "description": "How many test projects run at the same time. Debugging always runs one at a time."
+        },
+        "testelligent.extraTestArguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Extra arguments for `dotnet test`, for example `[\"--settings\", \"test.runsettings\"]`."
+        },
+        "testelligent.revealOnRun": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the Unit Tests panel when tests start."
+        },
+        "testelligent.testingIntegration": {
+          "type": "boolean",
+          "default": true,
+          "description": "Also list tests in VS Code's Testing view and show run icons beside tests in the editor. Turn off if another extension (such as C# Dev Kit) already shows them. Takes effect after reloading the window."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "check": "tsc -p .",
+    "test": "npm run check && node esbuild.js --tests && node --test \"out/test/unit/*.js\"",
+    "test:vscode": "npm run build && node esbuild.js --tests && node out/test/integration/run.js",
+    "vscode:prepublish": "npm run check && node esbuild.js --production",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/vscode": "^1.95.0",
+    "@vscode/codicons": "^0.0.46-24",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}
