@@ -1,4 +1,4 @@
-# Testelligent: Test Runner & Explorer
+# Testelligent: Test Manager
 
 A Unit Tests window for .NET in VS Code, in the style of JetBrains Rider. It finds your xUnit, NUnit, MSTest and Reqnroll tests, runs and debugs them, and shows the results in a tree with the output of each test beside it.
 

@@ -23,7 +23,7 @@ export async function run(): Promise<void> {
   (vscode.window as any).showErrorMessage = async (m: string) => { errors.push(m); return undefined; };
   (vscode.window as any).showInformationMessage = async (m: string) => { infos.push(m); return undefined; };
 
-  const extension = vscode.extensions.all.find(e => e.packageJSON.name === 'testelligent')!;
+  const extension = vscode.extensions.all.find(e => e.packageJSON.name === 'testelligent-test-manager')!;
   const { model, sessions, runs, discovery } = await extension.activate() as Api;
   const step = async (name: string, body: () => Promise<void>) => {
     const started = Date.now();

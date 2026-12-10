@@ -20,7 +20,7 @@ export async function run(): Promise<void> {
   const root = vscode.workspace.workspaceFolders![0].uri.fsPath;
   const errors: string[] = [];
   (vscode.window as any).showErrorMessage = async (m: string) => { errors.push(m); return undefined; };
-  const extension = vscode.extensions.all.find(e => e.packageJSON.name === 'testelligent')!;
+  const extension = vscode.extensions.all.find(e => e.packageJSON.name === 'testelligent-test-manager')!;
   const { model, runs, discovery } = await extension.activate() as Api;
   await discovery.ready;
   assert.ok(vscode.extensions.getExtension('ms-dotnettools.csharp'), 'the C# extension is present');
