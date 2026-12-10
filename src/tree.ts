@@ -1,6 +1,6 @@
 /** Builds the Unit Tests tree for the panel: grouping, filtering, counts. Plain TypeScript. */
 
-import { caseLabel, caseLine, refToString, type CaseResult, type Status, type TestInfo, type TestModel, type TestState } from './model';
+import { caseLabel, caseLine, classNameOf, refToString, type CaseResult, type Status, type TestInfo, type TestModel, type TestState } from './model';
 
 export { caseLabel };
 
@@ -39,6 +39,8 @@ export interface ViewNode {
   canOpen: boolean;
   /** A Gherkin feature (class) or scenario (test), for its icon. */
   gherkin?: boolean;
+  /** A namespace that is really a source file. */
+  isFile?: boolean;
   children?: ViewNode[];
 }
 
@@ -124,11 +126,17 @@ function group(kind: NodeKind, id: string, ref: string, label: string, children:
 function classNodes(tests: TestInfo[], model: TestModel, prefix: string, qualify: boolean): ViewNode[] {
   interface Draft { className: string; project: string; label: string; tests: ViewNode[]; inner: Map<string, Draft> }
   const roots = new Map<string, Draft>();
+  const loose: ViewNode[] = [];
   for (const t of tests) {
+    if (!t.classPath.length) { // a test outside any class
+      const label = t.title ?? t.method;
+      loose.push(testNode(t, model, prefix, qualify && t.namespace ? `${t.namespace} › ${label}` : label));
+      continue;
+    }
     let level = roots;
     let draft: Draft | undefined;
     t.classPath.forEach((name, i) => {
-      const className = (t.namespace ? t.namespace + '.' : '') + t.classPath.slice(0, i + 1).join('+');
+      const className = classNameOf(t.namespace, t.classPath.slice(0, i + 1));
       const key = t.project + '|' + className;
       let d = level.get(key);
       if (!d) {
@@ -148,7 +156,7 @@ function classNodes(tests: TestInfo[], model: TestModel, prefix: string, qualify
     if (model.classLocation(d.project, d.className)?.title !== undefined) node.gherkin = true;
     return node;
   };
-  return [...roots.values()].map(build);
+  return [...roots.values()].map(build).concat(loose);
 }
 
 function namespaceNodes(tests: TestInfo[], model: TestModel, prefix: string, project?: string): ViewNode[] {
@@ -163,6 +171,7 @@ function namespaceNodes(tests: TestInfo[], model: TestModel, prefix: string, pro
     const ref = p ? refToString({ kind: 'namespace', project: p, namespace: ns }) : '';
     const node = group('namespace', `${prefix}n:${project ?? '*'}|${ns}`, ref, ns, classNodes(list, model, prefix, false));
     if (!ref) node.testIds = list.map(t => t.id);
+    if (p && model.projects.get(p)?.fileNamespaces) { node.isFile = true; node.canOpen = list.some(t => t.file !== undefined); }
     out.push(node);
   }
   return out;
@@ -185,7 +194,7 @@ export function buildTree(tests: readonly TestInfo[], model: TestModel, o: TreeO
       roots = [...byProject].map(([path, list]) => {
         const ref = refToString({ kind: 'project', project: path });
         const info = model.projects.get(path);
-        return group('project', ref, ref, info?.name ?? path, namespaceNodes(list, model, '', path), info?.framework && frameworkLabel[info.framework]);
+        return group('project', ref, ref, info?.name ?? path, namespaceNodes(list, model, '', path), info?.framework && (frameworkLabel[info.framework] ?? info.framework));
       });
       break;
     }

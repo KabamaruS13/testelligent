@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { listFiles } from '../languages/files';
 import type { Framework } from './csharp';
 
 export interface TestProject {
@@ -36,20 +37,7 @@ export function classifyProject(xml: string): { isTest: boolean; framework?: Fra
 
 /** Walks a folder for .csproj files, skipping build output and tool folders. */
 export function findProjectFiles(root: string): string[] {
-  const found: string[] = [];
-  const walk = (dir: string) => {
-    let entries: fs.Dirent[];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      if (e.isDirectory()) {
-        if (!skippedDirs.has(e.name) && !e.name.startsWith('.')) walk(path.join(dir, e.name));
-      } else if (e.isFile() && e.name.endsWith('.csproj')) {
-        found.push(path.join(dir, e.name));
-      }
-    }
-  };
-  walk(root);
-  return found.sort();
+  return listFiles(root, name => name.endsWith('.csproj'), { skip: skippedDirs });
 }
 
 /** Reads a project file and returns it if it is a test project. */
@@ -68,30 +56,5 @@ export function readTestProject(file: string): TestProject | undefined {
  * and folders that hold another project (SDK-style projects include **\/*.cs by default).
  */
 export function projectSourceFiles(projectDir: string, allProjectDirs: readonly string[]): string[] {
-  const others = new Set(allProjectDirs.map(d => path.resolve(d)).filter(d => d !== path.resolve(projectDir)));
-  const files: string[] = [];
-  const walk = (dir: string) => {
-    let entries: fs.Dirent[];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      const full = path.join(dir, e.name);
-      if (e.isDirectory()) {
-        if (!skippedDirs.has(e.name) && !e.name.startsWith('.') && !others.has(full)) walk(full);
-      } else if (e.isFile() && (e.name.endsWith('.cs') || e.name.endsWith('.feature'))) {
-        files.push(full);
-      }
-    }
-  };
-  walk(projectDir);
-  return files.sort();
-}
-
-/** The project that owns a file: the one whose folder is the closest parent of it. */
-export function owningProject<T extends { dir: string }>(file: string, projects: readonly T[]): T | undefined {
-  let best: T | undefined;
-  for (const p of projects) {
-    const rel = path.relative(p.dir, file);
-    if (!rel.startsWith('..') && !path.isAbsolute(rel) && (!best || p.dir.length > best.dir.length)) best = p;
-  }
-  return best;
+  return listFiles(projectDir, name => name.endsWith('.cs') || name.endsWith('.feature'), { skip: skippedDirs, nested: allProjectDirs });
 }

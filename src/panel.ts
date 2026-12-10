@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { linkify } from './dotnet/output';
+import { linkify } from './links';
 import { caseLine, parseRef, refMatches, refToString, type Ref, type Status, type TestInfo, type TestModel } from './model';
 import type { Runs } from './runs';
 import { validEnvName, type EnvVar, type Sessions } from './sessions';
@@ -289,7 +289,10 @@ export class UnitTestsPanel implements vscode.WebviewViewProvider, vscode.Dispos
       const loc = model.classLocation(r.project, r.className);
       if (loc) await openFile(loc.file, loc.line, loc.column);
     } else if (r.kind === 'project') {
-      await openFile(r.project, 0);
+      await openFile(model.projects.get(r.project)?.file ?? r.project, 0);
+    } else if (r.kind === 'namespace') {
+      const t = model.projectTests(r.project).find(x => x.namespace === r.namespace && x.file);
+      if (t?.file && model.projects.get(r.project)?.fileNamespaces) await openFile(t.file, 0);
     }
   }
 

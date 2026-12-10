@@ -1,16 +1,14 @@
 import * as fs from 'node:fs';
-import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { featureTests, parseFeature } from './bdd/gherkin';
-import { scanCSharp } from './dotnet/csharp';
-import { findProjectFiles, owningProject, projectSourceFiles, readTestProject, type TestProject } from './dotnet/projects';
+import type { LanguageAdapter, SourceProject } from './languages/adapter';
+import { owningProjects } from './languages/files';
 import type { TestModel } from './model';
 
-/** Finds test projects in the workspace, reads their tests from source and keeps them current. */
+interface Found { adapter: LanguageAdapter; projects: SourceProject[]; projectDirs: string[] }
+
+/** Finds test projects of every language in the workspace, reads their tests from source and keeps them current. */
 export class Discovery implements vscode.Disposable {
-  private projects: TestProject[] = [];
-  /** Every project folder, test or not, so a project's files exclude nested projects. */
-  private allProjectDirs: string[] = [];
+  private found: Found[] = [];
   private readonly disposables: vscode.Disposable[] = [];
   private pendingFiles = new Set<string>();
   private pendingFull = false;
@@ -18,12 +16,15 @@ export class Discovery implements vscode.Disposable {
   private scanning: Promise<void> | undefined;
   readonly ready: Promise<void>;
 
-  constructor(private readonly model: TestModel, private readonly log: vscode.OutputChannel) {
-    const watcher = vscode.workspace.createFileSystemWatcher('**/*.{cs,csproj,feature}');
+  constructor(private readonly model: TestModel, private readonly log: vscode.OutputChannel, private readonly adapters: readonly LanguageAdapter[]) {
     const changed = (uri: vscode.Uri) => this.queue(uri.fsPath);
-    this.disposables.push(watcher, watcher.onDidChange(changed), watcher.onDidCreate(changed), watcher.onDidDelete(changed),
+    for (const a of adapters) {
+      const watcher = vscode.workspace.createFileSystemWatcher(a.watch);
+      this.disposables.push(watcher, watcher.onDidChange(changed), watcher.onDidCreate(changed), watcher.onDidDelete(changed));
+    }
+    this.disposables.push(
       vscode.workspace.onDidChangeWorkspaceFolders(() => { this.pendingFull = true; this.schedule(); }),
-      vscode.workspace.onDidSaveTextDocument(d => { if (d.uri.scheme === 'file' && /\.(cs|feature)$/.test(d.fileName)) this.model.markOutdated(d.fileName); }));
+      vscode.workspace.onDidSaveTextDocument(d => { if (d.uri.scheme === 'file' && adapters.some(a => a.isSourceFile(d.fileName))) this.model.markOutdated(d.fileName); }));
     this.ready = this.refresh();
   }
 
@@ -32,63 +33,57 @@ export class Discovery implements vscode.Disposable {
     for (const d of this.disposables) d.dispose();
   }
 
+  /** The adapter and project behind a project path. */
+  project(projectPath: string): { adapter: LanguageAdapter; project: SourceProject } | undefined {
+    for (const f of this.found) {
+      const project = f.projects.find(p => p.path === projectPath);
+      if (project) return { adapter: f.adapter, project };
+    }
+    return undefined;
+  }
+
   /** Rescans everything. */
   refresh(): Promise<void> {
     const run = async () => {
-      const folders = vscode.workspace.workspaceFolders?.filter(f => f.uri.scheme === 'file') ?? [];
-      const files = folders.flatMap(f => findProjectFiles(f.uri.fsPath));
-      this.allProjectDirs = [...new Set(files.map(f => path.dirname(f)))];
-      const found = files.map(readTestProject).filter((p): p is TestProject => !!p);
-      for (const old of this.projects) if (!found.some(p => p.path === old.path)) this.model.removeProject(old.path);
-      this.projects = found;
-      for (const p of found) this.scanProject(p);
-      this.log.appendLine(`Found ${found.length} test project${found.length === 1 ? '' : 's'} with ${this.model.allTests().length} tests.`);
+      const roots = (vscode.workspace.workspaceFolders ?? []).filter(f => f.uri.scheme === 'file').map(f => f.uri.fsPath);
+      const found = this.adapters.map((adapter): Found => {
+        const projects = new Map<string, SourceProject>();
+        const projectDirs = new Set<string>();
+        for (const root of roots) {
+          try {
+            const r = adapter.findProjects(root);
+            for (const p of r.projects) projects.set(p.path, p);
+            for (const d of r.projectDirs) projectDirs.add(d);
+          } catch (e) {
+            this.log.appendLine(`Could not look for ${adapter.label} projects in ${root}: ${(e as Error).message}`);
+          }
+        }
+        return { adapter, projects: [...projects.values()], projectDirs: [...projectDirs] };
+      });
+      const current = new Set(found.flatMap(f => f.projects.map(p => p.path)));
+      for (const old of this.found.flatMap(f => f.projects)) if (!current.has(old.path)) this.model.removeProject(old.path);
+      this.found = found;
+      for (const f of found) for (const p of f.projects) this.scan(f, p);
+      const count = current.size;
+      this.log.appendLine(`Found ${count} test project${count === 1 ? '' : 's'} with ${this.model.allTests().length} tests.`);
     };
     this.scanning = (this.scanning ?? Promise.resolve()).then(run, run);
     return this.scanning;
   }
 
-  get testProjects(): readonly TestProject[] { return this.projects; }
-
-  private scanProject(p: TestProject): void {
-    const files = projectSourceFiles(p.dir, this.allProjectDirs);
-    const features = new Set(p.bdd ? files.filter(f => f.endsWith('.feature')) : []);
-    const classes: { className: string; file: string; line: number; column: number; title?: string }[] = [];
-    const tests: Parameters<TestModel['setProject']>[1] = [];
-    for (const file of files) {
-      const isFeature = file.endsWith('.feature');
-      if (isFeature && !p.bdd) continue;
-      // Reqnroll's generated code-behind repeats the feature's tests; the feature file is the source.
-      if (file.endsWith('.feature.cs') && features.has(file.slice(0, -3))) continue;
-      let text: string;
-      try {
-        const doc = vscode.workspace.textDocuments.find(d => d.uri.fsPath === file && d.isDirty);
-        text = doc ? doc.getText() : fs.readFileSync(file, 'utf8');
-      } catch (e) {
-        this.log.appendLine(`Could not read ${file}: ${(e as Error).message}`);
-        continue;
-      }
-      if (isFeature) {
-        const feature = parseFeature(text);
-        if (!feature) continue;
-        if (feature.language) { this.log.appendLine(`${file}: only English Gherkin keywords are read; "# language: ${feature.language}" is skipped.`); continue; }
-        const rel = path.relative(p.dir, path.dirname(file)).split(path.sep).filter(Boolean);
-        const f = featureTests(feature, p.rootNamespace, rel);
-        classes.push({ className: f.className, file, line: f.line, column: f.column, title: f.title });
-        tests.push(...f.tests.map(t => ({ ...t, file })));
-        continue;
-      }
-      const scan = scanCSharp(text);
-      // Tests declared in an abstract class run under each derived class; results add them there.
-      const abstract = new Set(scan.classes.filter(c => c.abstract).map(c => c.className));
-      for (const c of scan.classes) if (!c.abstract) classes.push({ className: c.className, file, line: c.line, column: c.column });
-      tests.push(...scan.tests.filter(t => !abstract.has(t.className)).map(t => ({ ...t, file })));
+  private scan(f: Found, p: SourceProject): void {
+    const read = (file: string) => vscode.workspace.textDocuments.find(d => d.uri.fsPath === file && d.isDirty)?.getText() ?? fs.readFileSync(file, 'utf8');
+    try {
+      const r = f.adapter.scan(p, { projectDirs: f.projectDirs, read });
+      for (const note of r.notes) this.log.appendLine(note);
+      this.model.setProject({ path: p.path, name: p.name, language: f.adapter.id, framework: p.framework, bdd: p.bdd, file: p.file, fileNamespaces: p.fileNamespaces }, r.tests, r.classes);
+    } catch (e) {
+      this.log.appendLine(`Could not read the tests of ${p.name}: ${(e as Error).message}`);
     }
-    this.model.setProject({ path: p.path, name: p.name, framework: p.framework, bdd: p.bdd }, tests, classes);
   }
 
   private queue(file: string): void {
-    if (file.endsWith('.csproj')) this.pendingFull = true;
+    if (this.adapters.some(a => a.isProjectFile(file))) this.pendingFull = true;
     else this.pendingFiles.add(file);
     this.schedule();
   }
@@ -105,10 +100,12 @@ export class Discovery implements vscode.Disposable {
       await this.refresh();
       return;
     }
-    const projects = new Set<TestProject>();
-    for (const f of this.pendingFiles) { const p = owningProject(f, this.projects); if (p) projects.add(p); }
+    const files = [...this.pendingFiles];
     this.pendingFiles.clear();
     await this.scanning;
-    for (const p of projects) this.scanProject(p);
+    for (const f of this.found) {
+      const touched = new Set(files.filter(x => f.adapter.isSourceFile(x)).flatMap(x => owningProjects(x, f.projects)));
+      for (const p of touched) this.scan(f, p);
+    }
   }
 }

@@ -1,24 +1,8 @@
+import { methodOf, type Outcome, type TestResult } from '../results';
 import { at, child, children, parseXml, type XmlElement } from './xml';
 
-export type Outcome = 'passed' | 'failed' | 'skipped';
-
-export interface TrxResult {
-  /** Fully qualified class name, `Ns.Outer+Inner`. */
-  className: string;
-  /** Method name without arguments. */
-  method: string;
-  /** What the adapter calls this result, e.g. `AddsMany(a: 1, b: 2, sum: 3)`, shortened to start after the class name. */
-  displayName: string;
-  outcome: Outcome;
-  durationMs: number;
-  message?: string;
-  stackTrace?: string;
-  stdout?: string;
-  stderr?: string;
-}
-
 export interface TrxRun {
-  results: TrxResult[];
+  results: TestResult[];
   /** Run-level messages: adapter warnings and errors, output outside any test. */
   messages: string[];
 }
@@ -39,12 +23,6 @@ export function mapOutcome(outcome: string | undefined): Outcome {
   }
 }
 
-/** The method name an adapter reports, without arguments or generic suffix. */
-export function methodOf(name: string): string {
-  const cut = name.search(/[(<]/);
-  return (cut < 0 ? name : name.slice(0, cut)).trim();
-}
-
 const text = (el: XmlElement | undefined) => {
   const t = el?.text.replace(/\r\n/g, '\n');
   return t && t.trim() ? t.replace(/\s+$/, '') : undefined;
@@ -59,7 +37,7 @@ export function parseTrx(xml: string): TrxRun {
     if (!tm) continue;
     definitions.set(ut.attrs.id, { className: tm.attrs.className ?? '', method: tm.attrs.name ?? '', name: ut.attrs.name ?? '' });
   }
-  const results: TrxResult[] = [];
+  const results: TestResult[] = [];
   const visit = (r: XmlElement, parentDef?: { className: string; method: string }) => {
     const def = definitions.get(r.attrs.testId) ?? parentDef;
     const inner = children(child(r, 'InnerResults'), 'UnitTestResult');

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { scanCSharp } from '../../src/dotnet/csharp';
-import { parseRef, refToString, splitClassName, TestModel, type Ref } from '../../src/model';
+import { classNameOf, parseRef, refToString, splitClassName, TestModel, type Ref } from '../../src/model';
 import { Sessions, mergeEnv } from '../../src/sessions';
 import { buildTree, allStatuses, walk, type ViewNode } from '../../src/tree';
 
@@ -174,4 +174,24 @@ test('sessions: create, reuse unless locked, rename, close, env', () => {
   restored.close(a.id);
   assert.equal(restored.active, undefined);
   assert.equal(new Sessions({ sessions: [], active: 'gone' }).active, undefined);
+});
+
+test('tests outside any class sit directly under their file', () => {
+  const m = new TestModel();
+  const project = '/w/pkg';
+  const make = (namespace: string, classPath: string[], method: string, line: number) => ({
+    namespace, classPath, className: classNameOf(namespace, classPath), method, file: `/w/pkg/${namespace}`, line, column: 0, categories: [], parameterized: false });
+  m.setProject({ path: project, name: 'pkg', language: 'python', fileNamespaces: true, file: '/w/pkg/pyproject.toml' }, [
+    make('tests/test_a.py', [], 'test_loose', 1), make('tests/test_a.py', ['TestBox'], 'test_open', 4), make('', [], 'test_root', 1)]);
+  const tree = (groupBy: 'project' | 'outcome') => buildTree(m.allTests(), m, { groupBy, filter: allStatuses, search: '' });
+  assert.deepEqual(outline(tree('project')), [
+    'pkg [none]', '  tests/test_a.py [none]', '    TestBox [none]', '      test_open [none]', '    test_loose [none]', '  test_root [none]']);
+  const file = tree('project')[0].children![0];
+  assert.equal(file.isFile, true);
+  assert.equal(file.canOpen, true);
+  assert.ok(outline(tree('outcome')).includes('  tests/test_a.py › test_loose [none]'));
+  // Results can name a group whose titles contain dots, which the class name alone could not be split back into.
+  m.applyResults(project, [{ className: classNameOf('a.test.ts', ['v1.2', 'x']), namespace: 'a.test.ts', classPath: ['v1.2', 'x'], method: 'adds 1.5', displayName: 'adds 1.5', outcome: 'passed', durationMs: 1, file: '/w/pkg/a.test.ts', line: 3 }], []);
+  const t = m.allTests().find(x => x.method === 'adds 1.5')!;
+  assert.deepEqual([t.namespace, t.classPath, t.line, t.parameterized], ['a.test.ts', ['v1.2', 'x'], 3, false]);
 });

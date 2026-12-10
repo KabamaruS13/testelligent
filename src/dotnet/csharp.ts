@@ -4,23 +4,12 @@
  * generic methods and expression bodies, and skips comments, strings and method bodies.
  */
 
+import type { SourceTest } from '../model';
+
 export type Framework = 'xunit' | 'nunit' | 'mstest';
 
-export interface SourceTest {
-  /** Namespace, '' for the global namespace. */
-  namespace: string;
-  /** Class names from outermost to innermost. */
-  classPath: string[];
-  /** Fully qualified class name as test adapters report it: `Ns.Outer+Inner`. */
-  className: string;
-  method: string;
-  /** Zero-based line and column of the method name. */
-  line: number;
-  column: number;
-  categories: string[];
-  /** True for theories, test cases and data rows: one method, many results. */
-  parameterized: boolean;
-}
+/** A test in one file's text; the caller adds the file. */
+export type CSharpTest = Omit<SourceTest, 'file'>;
 
 export interface SourceClass {
   namespace: string;
@@ -32,7 +21,7 @@ export interface SourceClass {
 }
 
 export interface ScanResult {
-  tests: SourceTest[];
+  tests: CSharpTest[];
   classes: SourceClass[];
 }
 
@@ -209,7 +198,7 @@ interface Scope {
 /** Finds test methods and the classes that hold them. */
 export function scanCSharp(text: string): ScanResult {
   const tokens = tokenize(text);
-  const tests: SourceTest[] = [];
+  const tests: CSharpTest[] = [];
   const classes: SourceClass[] = [];
   const stack: Scope[] = [];
   let fileNamespace = '';
