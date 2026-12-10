@@ -27,7 +27,21 @@ export interface RunListener {
   begin(tests: readonly TestInfo[], request: RunRequest): RunSink | undefined;
 }
 
-const settings: Settings = (key, fallback) => vscode.workspace.getConfiguration('testelligent').get(key, fallback);
+export const settings: Settings = (key, fallback) => vscode.workspace.getConfiguration('testelligent').get(key, fallback);
+
+/** The interpreter picked in Microsoft's Python extension, if that is installed. */
+async function chosenInterpreter(language: string, dir: string): Promise<string | undefined> {
+  if (language !== 'python') return undefined;
+  try {
+    const extension = vscode.extensions.getExtension('ms-python.python');
+    const api = extension && (extension.isActive ? extension.exports : await extension.activate());
+    const uri = vscode.Uri.file(dir);
+    const found = await api?.environments?.resolveEnvironment(api.environments.getActiveEnvironmentPath(uri));
+    return found?.executable?.uri?.fsPath;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Runs and debugs tests, one run at a time. */
 export class Runs implements vscode.Disposable {
@@ -39,7 +53,9 @@ export class Runs implements vscode.Disposable {
   /** Time the last run ended and how long it took, for the panel's summary. */
   lastRun: { started: number; ended?: number; tests: string[]; buildFailed?: string[] } | undefined;
 
-  constructor(private readonly model: TestModel, private readonly log: vscode.OutputChannel, private readonly discovery: Pick<Discovery, 'project'>) {}
+  constructor(private readonly model: TestModel, private readonly log: vscode.OutputChannel, private readonly discovery: Pick<Discovery, 'project'>, private readonly resources: string) {}
+
+  private get shared() { return { settings, resources: this.resources, interpreter: chosenInterpreter }; }
 
   dispose(): void { this.current?.abort.abort(); this.emitter.dispose(); }
 
@@ -107,7 +123,7 @@ export class Runs implements vscode.Disposable {
           if (!found?.adapter.build) { runnable.push(project); continue; }
           const name = this.model.projects.get(project)?.name ?? path.basename(project);
           out(`Building ${name}…`);
-          const b = await found.adapter.build(found.project, { env: request.env, settings, signal, onOutput: l => this.log.appendLine(l) });
+          const b = await found.adapter.build(found.project, { ...this.shared, env: request.env, signal, onOutput: l => this.log.appendLine(l) });
           if (b.cancelled) break;
           if (!b.ok) {
             failedBuilds.push(name);
@@ -161,7 +177,7 @@ export class Runs implements vscode.Disposable {
     const listeners: vscode.Disposable[] = [];
     try {
       const r = await found.adapter.run(found.project, {
-        tests, selectors: this.model.selectors(project, tests), resultsDir, debug: request.debug, env: request.env, settings, signal,
+        tests, selectors: this.model.selectors(project, tests), resultsDir, debug: request.debug, ...this.shared, env: request.env, signal,
         onOutput: line => this.log.appendLine(line),
         onLive: live => {
           const t = live.test ? this.model.test(testId(project, live.test.className, live.test.method)) : live.name ? this.model.matchLive(live.name, tests) : undefined;

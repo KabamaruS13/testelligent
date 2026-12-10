@@ -2,39 +2,14 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { activate } from '../../src/extension';
-
-type Api = ReturnType<typeof activate>;
-
-async function until<T>(what: string, check: () => T | Promise<T>, timeoutMs = 60_000): Promise<NonNullable<T>> {
-  const end = Date.now() + timeoutMs;
-  while (Date.now() < end) {
-    const value = await check();
-    if (value) return value;
-    await new Promise(r => setTimeout(r, 100));
-  }
-  throw new Error(`Timed out waiting for ${what}`);
-}
+import { start, until } from '../helpers/editor';
 
 export async function run(): Promise<void> {
-  const root = vscode.workspace.workspaceFolders![0].uri.fsPath;
-  const errors: string[] = [];
-  const infos: string[] = [];
-  (vscode.window as any).showErrorMessage = async (m: string) => { errors.push(m); return undefined; };
-  (vscode.window as any).showInformationMessage = async (m: string) => { infos.push(m); return undefined; };
-
+  const { model, sessions, runs, discovery, root, errors, step, finished } = await start();
   const extension = vscode.extensions.all.find(e => e.packageJSON.name === 'testelligent-test-manager')!;
-  const { model, sessions, runs, discovery } = await extension.activate() as Api;
-  const step = async (name: string, body: () => Promise<void>) => {
-    const started = Date.now();
-    await body();
-    assert.deepEqual(errors, [], name);
-    console.log(`  ✔ ${name} (${Date.now() - started} ms)`);
-  };
   const project = (name: string) => path.join(root, name, `${name}.csproj`);
   const id = (proj: string, cls: string, method: string) => `${project(proj)}|${cls}.${method}`;
   const status = (proj: string, cls: string, method: string) => model.state(id(proj, cls, method)).status;
-  const finished = () => until('the run to finish', () => !runs.running, 180_000);
 
   await step('finds the six sample projects and their tests, scenarios included', async () => {
     await discovery.ready;

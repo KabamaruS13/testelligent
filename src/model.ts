@@ -24,6 +24,8 @@ export interface SourceTest {
   parameterized: boolean;
   title?: string;
   bdd?: { header: string[]; examples: ExampleRow[] };
+  /** What the language's adapter calls the test when running it, if the names above do not say. */
+  runId?: string;
 }
 
 export interface TestInfo {
@@ -46,6 +48,7 @@ export interface TestInfo {
   title?: string;
   /** For Gherkin scenarios: the examples of an outline, to name and locate each case. */
   bdd?: { header: string[]; examples: ExampleRow[] };
+  runId?: string;
 }
 
 /** A label for one result of a test: an outline's example row, or the adapter's name without the class. */
@@ -94,6 +97,8 @@ export interface ProjectInfo {
   framework?: string;
   /** The Gherkin tool the project uses, if any. */
   bdd?: string;
+  /** The project's folder; relative paths in its output start here. */
+  dir?: string;
   /** The file to open for the project, when `path` is not one. */
   file?: string;
   /** Namespaces are files in this project, as in Python and JavaScript. */
@@ -106,6 +111,19 @@ export interface ClassLocation { file: string; line: number; column: number; /**
 export function classNameOf(namespace: string, classPath: readonly string[]): string {
   if (!classPath.length) return namespace;
   return (namespace ? namespace + '.' : '') + classPath.join('+');
+}
+
+/** The source file a test's namespace stands for, in languages where files take the place of namespaces. */
+export function namespaceFile(model: TestModel, t: TestInfo): string | undefined {
+  if (!t.file || !t.namespace || !model.projects.get(t.project)?.fileNamespaces) return undefined;
+  return t.file.replace(/\\/g, '/').endsWith('/' + t.namespace) ? t.file : undefined;
+}
+
+/** A test's full name for people: `Ns.Class.Method`, `file › Class › test`, or `Feature › Scenario`. */
+export function fullName(model: TestModel, t: TestInfo, last = t.title ?? t.method): string {
+  if (t.title) return `${model.classLocation(t.project, t.className)?.title ?? t.className} › ${last}`;
+  if (model.projects.get(t.project)?.fileNamespaces) return [t.namespace, ...t.classPath, last].filter(Boolean).join(' › ');
+  return `${t.className}.${last}`;
 }
 
 export const testId = (project: string, className: string, method: string) => `${project}|${className}.${method}`;
@@ -228,7 +246,7 @@ export class TestModel {
       next.set(id, {
         id, project: project.path, namespace: s.namespace, classPath: s.classPath, className: s.className, method: s.method,
         file: s.file, line: s.line, column: s.column, categories: s.categories, parameterized: s.parameterized,
-        ...(s.title !== undefined ? { title: s.title } : {}), ...(s.bdd ? { bdd: s.bdd } : {}),
+        ...(s.title !== undefined ? { title: s.title } : {}), ...(s.bdd ? { bdd: s.bdd } : {}), ...(s.runId !== undefined ? { runId: s.runId } : {}),
       });
     }
     for (const [id, t] of old ?? []) if (t.fromResults && !next.has(id)) next.set(id, t);

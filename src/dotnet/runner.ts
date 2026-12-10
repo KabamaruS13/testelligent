@@ -1,6 +1,7 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { killTree } from '../languages/process';
 import type { LiveResult } from '../results';
 import { isBuildError, parseDebugProcessId, parseLiveLine } from './console';
 import { parseTrx, type TrxRun } from './trx';
@@ -35,17 +36,6 @@ export function testArgs(o: Pick<RunOptions, 'project' | 'filter' | 'resultsDir'
   if (o.filter) args.push('--filter', o.filter);
   if (o.extraArgs?.length) args.push(...o.extraArgs);
   return args;
-}
-
-/** Stops a process and everything it started (dotnet test starts a separate test host). */
-export function killTree(child: ChildProcess): void {
-  if (child.pid === undefined || child.exitCode !== null) return;
-  try {
-    if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-    else process.kill(-child.pid, 'SIGTERM');
-  } catch {
-    try { child.kill('SIGTERM'); } catch { /* already gone */ }
-  }
 }
 
 /** Runs `dotnet test` for one project and reads its TRX files. */

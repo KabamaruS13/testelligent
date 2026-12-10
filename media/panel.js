@@ -205,7 +205,7 @@
       }, [
         h('span', { class: `twistie codicon ${hasKids ? (open ? 'codicon-chevron-down' : 'codicon-chevron-right') : ''}`, 'data-toggle': hasKids ? '1' : undefined }),
         status(node.status, node.outdated),
-        node.gherkin && node.kind === 'class' ? icon('book', 'kind') : node.isFile ? icon('file-code', 'kind') : kindIcon[node.kind] ? icon(kindIcon[node.kind], 'kind') : null,
+        node.gherkin && node.kind === 'class' ? icon('book', 'kind') : node.isFile ? icon('file-code', 'kind') : node.isFolder ? icon('folder', 'kind') : kindIcon[node.kind] ? icon(kindIcon[node.kind], 'kind') : null,
         h('span', { class: 'label', text: node.label, title: node.label }),
         node.detail ? h('span', { class: 'detail', text: node.detail }) : null,
         node.kind !== 'test' && node.kind !== 'case' ? h('span', { class: 'detail', text: `${node.tests} test${node.tests === 1 ? '' : 's'}` }) : null,
@@ -426,7 +426,7 @@
   // ---------- empty states ----------
   function renderEmpty() {
     let text = '';
-    if (state.noProjects) text = 'No test projects found. Testelligent looks for .NET projects (.csproj files) that reference xUnit, NUnit, MSTest, Reqnroll or Microsoft.NET.Test.Sdk.';
+    if (state.noProjects) text = 'No test projects found. Testelligent looks for .NET projects that reference xUnit, NUnit, MSTest or Reqnroll, and for Python tests written for pytest, unittest or behave.';
     else if (state.sessionEmpty) text = 'This session is empty. Run tests from the Explorer tab or the editor, or use "Append to Session" on tests in the Explorer.';
     else if (!state.tree.length) text = state.search ? `No tests match "${state.search}".` : 'No tests match the filter.';
     empty.textContent = text;

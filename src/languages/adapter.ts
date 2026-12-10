@@ -12,6 +12,8 @@ export type Selector =
 /** A project found on disk. Adapters extend it with what they need to run it. */
 export interface SourceProject extends ProjectInfo {
   dir: string;
+  /** The workspace folder it was found in. */
+  root?: string;
 }
 
 export interface ScanOutput {
@@ -41,6 +43,10 @@ export interface ProcessContext {
   env: Record<string, string>;
   settings: Settings;
   signal: AbortSignal;
+  /** The folder with the reporters that ship with the extension. */
+  resources: string;
+  /** The interpreter chosen in another VS Code extension, e.g. Microsoft's Python one. */
+  interpreter?(language: string, dir: string): Promise<string | undefined>;
   onOutput(line: string): void;
 }
 
@@ -76,8 +82,10 @@ export interface LanguageAdapter<P extends SourceProject = SourceProject> {
   isProjectFile(file: string): boolean;
   /** Files that can hold tests; saving one marks its results as outdated. */
   isSourceFile(file: string): boolean;
+  /** Folder names that never hold the user's own tests, such as build output. */
+  skippedDirs: ReadonlySet<string>;
   /** Finds the language's projects under a workspace folder. */
-  findProjects(root: string): { projects: P[]; projectDirs: string[] };
+  findProjects(root: string, settings: Settings): { projects: P[]; projectDirs: string[] };
   scan(project: P, context: ScanContext): ScanOutput;
   /** Leave out for languages without a separate build step. Builds run one at a time. */
   build?(project: P, context: ProcessContext): Promise<BuildOutcome>;

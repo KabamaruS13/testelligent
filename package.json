@@ -1,7 +1,7 @@
 {
   "name": "testelligent-test-manager",
   "displayName": "Testelligent: Test Manager",
-  "description": "A Unit Tests window for .NET (xUnit, NUnit, MSTest, Reqnroll) in the style of JetBrains Rider: test tree, sessions, run, debug, output and environment variables.",
+  "description": "A Unit Tests window for .NET and Python in the style of JetBrains Rider: test tree, sessions, run, debug, output and environment variables. xUnit, NUnit, MSTest, Reqnroll, pytest, unittest, behave and pytest-bdd.",
   "version": "0.1.1",
   "publisher": "KabamaruS13",
   "license": "MIT",
@@ -36,10 +36,20 @@
     "reqnroll",
     "specflow",
     "bdd",
-    "gherkin"
+    "gherkin",
+    "python",
+    "pytest",
+    "unittest",
+    "behave",
+    "pytest-bdd"
   ],
   "activationEvents": [
-    "workspaceContains:**/*.csproj"
+    "workspaceContains:**/*.csproj",
+    "workspaceContains:**/pyproject.toml",
+    "workspaceContains:**/pytest.ini",
+    "workspaceContains:**/test_*.py",
+    "workspaceContains:**/*_test.py",
+    "workspaceContains:**/steps/*.py"
   ],
   "main": "./dist/extension.js",
   "capabilities": {
@@ -145,22 +155,22 @@
         },
         {
           "command": "testelligent.runContext",
-          "when": "editorLangId == csharp || resourceExtname == .feature"
+          "when": "editorLangId == csharp || editorLangId == python || resourceExtname == .feature"
         },
         {
           "command": "testelligent.debugContext",
-          "when": "editorLangId == csharp || resourceExtname == .feature"
+          "when": "editorLangId == csharp || editorLangId == python || resourceExtname == .feature"
         }
       ],
       "editor/context": [
         {
           "command": "testelligent.runContext",
-          "when": "editorLangId == csharp || resourceExtname == .feature",
+          "when": "editorLangId == csharp || editorLangId == python || resourceExtname == .feature",
           "group": "testelligent@1"
         },
         {
           "command": "testelligent.debugContext",
-          "when": "editorLangId == csharp || resourceExtname == .feature",
+          "when": "editorLangId == csharp || editorLangId == python || resourceExtname == .feature",
           "group": "testelligent@2"
         }
       ],
@@ -228,7 +238,7 @@
             "type": "string"
           },
           "default": [],
-          "markdownDescription": "Extra arguments for `dotnet test`, for example `[\"--settings\", \"test.runsettings\"]`."
+          "markdownDescription": "Extra arguments for `dotnet test`, for example `[\"--settings\", \"test.runsettings\"]`. Other languages have their own setting."
         },
         "testelligent.revealOnRun": {
           "type": "boolean",
@@ -239,6 +249,51 @@
           "type": "boolean",
           "default": true,
           "description": "Also list tests in VS Code's Testing view and show run icons beside tests in the editor. Turn off if another extension (such as C# Dev Kit) already shows them. Takes effect after reloading the window."
+        },
+        "testelligent.disabledLanguages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "dotnet",
+              "python"
+            ]
+          },
+          "uniqueItems": true,
+          "default": [],
+          "description": "Languages Testelligent should leave alone, for example because another extension already shows their tests. Takes effect after reloading the window."
+        },
+        "testelligent.python.interpreterPath": {
+          "type": "string",
+          "default": "",
+          "scope": "window",
+          "markdownDescription": "The Python that runs the tests. Empty uses the project's virtual environment (`.venv`, `venv` or `env`), then the one chosen in Microsoft's Python extension, then `python3`. Relative paths start at the workspace folder."
+        },
+        "testelligent.python.framework": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "pytest",
+            "unittest"
+          ],
+          "default": "auto",
+          "markdownDescription": "How to run Python tests. `auto` uses pytest when a project mentions or configures it, and unittest otherwise. behave projects are always found on their own."
+        },
+        "testelligent.python.pytestArguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Extra arguments for pytest, for example `[\"-n\", \"auto\"]`."
+        },
+        "testelligent.python.behaveArguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Extra arguments for behave, for example `[\"--tags\", \"not @slow\"]`."
         }
       }
     }
@@ -248,10 +303,10 @@
     "watch": "node esbuild.js --watch",
     "check": "tsc -p .",
     "test": "npm run check && node esbuild.js --tests && node --test \"out/test/unit/*.js\"",
-    "test:vscode": "npm run build && node esbuild.js --tests && node out/test/integration/run.js",
+    "test:vscode": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet python",
     "vscode:prepublish": "npm run check && node esbuild.js --production",
     "package": "vsce package --no-dependencies",
-    "test:debug": "npm run build && node esbuild.js --tests && node out/test/integration/run.js --debug"
+    "test:debug": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet-debug"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",

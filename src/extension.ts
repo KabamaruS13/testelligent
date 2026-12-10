@@ -3,7 +3,7 @@ import { Discovery } from './discovery';
 import { adapters } from './languages';
 import { parseRef, refToString, TestModel, type Ref, type TestState } from './model';
 import { UnitTestsPanel } from './panel';
-import { Runs } from './runs';
+import { Runs, settings } from './runs';
 import { Sessions, type SessionsData } from './sessions';
 import { TestingBridge } from './testing';
 
@@ -47,8 +47,8 @@ export function activate(context: vscode.ExtensionContext) {
   const model = new TestModel();
   model.load(context.workspaceState.get<Record<string, TestState>>(resultsKey));
   const sessions = new Sessions(context.workspaceState.get<Partial<SessionsData>>(sessionsKey));
-  const discovery = new Discovery(model, log, adapters);
-  const runs = new Runs(model, log, discovery);
+  const discovery = new Discovery(model, log, adapters.filter(a => !settings<string[]>('disabledLanguages', []).includes(a.id)), settings);
+  const runs = new Runs(model, log, discovery, vscode.Uri.joinPath(context.extensionUri, 'resources').fsPath);
 
   let saveTimer: NodeJS.Timeout | undefined;
   const saveResults = () => {
@@ -59,7 +59,7 @@ export function activate(context: vscode.ExtensionContext) {
   const runInSession = async (refs: Ref[], debug: boolean, sessionId?: string, testRequest?: vscode.TestRunRequest, exclude?: Ref[]) => {
     const session = sessionId ? sessions.get(sessionId) : sessions.sessionForRun(refs.map(refToString), describeRefs(refs, model));
     if (session) sessions.activate(session.id);
-    if (vscode.workspace.getConfiguration('testelligent').get<boolean>('revealOnRun', true)) void panel.reveal();
+    if (settings('revealOnRun', true)) void panel.reveal();
     await runs.run({ refs, exclude, debug, env: sessions.envFor(session?.id), testRequest });
   };
 
@@ -69,7 +69,7 @@ export function activate(context: vscode.ExtensionContext) {
   });
 
   let bridge: TestingBridge | undefined;
-  if (vscode.workspace.getConfiguration('testelligent').get<boolean>('testingIntegration', true)) {
+  if (settings('testingIntegration', true)) {
     bridge = new TestingBridge(model, async (refs, exclude, debug, request, token) => {
       const sub = token.onCancellationRequested(() => runs.stop());
       try { await runInSession(refs, debug, undefined, request, exclude); } finally { sub.dispose(); }
