@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 import { stackLocations } from './links';
-import { caseLine, classNameOf, parseRef, refToString, type CaseResult, type Ref, type TestInfo, type TestModel } from './model';
+import { caseLine, classNameOf, namespaceFile, parseRef, refToString, type CaseResult, type Ref, type TestInfo, type TestModel } from './model';
 import type { RunListener, RunRequest, RunSink } from './runs';
 import { caseLabel } from './tree';
 
@@ -68,8 +68,9 @@ export class TestingBridge implements vscode.Disposable, RunListener {
       for (const t of this.model.projectTests(project.path)) {
         let parent = p;
         if (t.namespace) {
+          const nsFile = namespaceFile(this.model, t);
           const n = item(refToString({ kind: 'namespace', project: t.project, namespace: t.namespace }), t.namespace,
-            project.fileNamespaces && t.file ? vscode.Uri.file(t.file) : undefined);
+            nsFile ? vscode.Uri.file(nsFile) : undefined);
           add(p, n);
           parent = n;
         }
@@ -122,7 +123,7 @@ export class TestingBridge implements vscode.Disposable, RunListener {
           case 'running': run.started(it); break;
           case 'passed': run.passed(it, s.durationMs); break;
           case 'skipped': run.skipped(it); break;
-          case 'failed': run.failed(it, s.results.filter(r => r.outcome === 'failed').map(r => message(r, t)), s.durationMs); break;
+          case 'failed': run.failed(it, s.results.filter(r => r.outcome === 'failed').map(r => message(r, t, this.model.projects.get(t.project)?.dir)), s.durationMs); break;
           case 'inconclusive': run.errored(it, new vscode.TestMessage(s.note ?? 'The test did not report a result.')); break;
           case 'none': if (s.note) run.errored(it, new vscode.TestMessage(s.note)); else run.skipped(it); break;
         }
@@ -132,7 +133,7 @@ export class TestingBridge implements vscode.Disposable, RunListener {
             if (!ci) continue;
             if (r.outcome === 'passed') run.passed(ci, r.durationMs);
             else if (r.outcome === 'skipped') run.skipped(ci);
-            else run.failed(ci, message(r, t), r.durationMs);
+            else run.failed(ci, message(r, t, this.model.projects.get(t.project)?.dir), r.durationMs);
           }
         }
       },
@@ -142,7 +143,7 @@ export class TestingBridge implements vscode.Disposable, RunListener {
 }
 
 /** A failure message placed at the deepest stack frame inside the test's own file, or at the test. */
-function message(r: CaseResult, t: TestInfo): vscode.TestMessage {
+function message(r: CaseResult, t: TestInfo, dir?: string): vscode.TestMessage {
   const text = [r.message ?? 'Failed', r.stackTrace].filter(Boolean).join('\n\n');
   const expected = /^\s*Expected:\s*(.*)$/m.exec(r.message ?? '')?.[1];
   const actual = /^\s*(?:Actual|But was):\s*(.*)$/m.exec(r.message ?? '')?.[1];
@@ -151,7 +152,7 @@ function message(r: CaseResult, t: TestInfo): vscode.TestMessage {
     m.location = new vscode.Location(vscode.Uri.file(t.file), new vscode.Position(caseLine(r.name, t) ?? 0, 0));
     return m;
   }
-  const frames = stackLocations(r.stackTrace ?? '');
+  const frames = stackLocations(r.stackTrace ?? '', dir);
   const frame = frames.find(f => f.file === t.file) ?? frames.find(f => fs.existsSync(f.file));
   if (frame) m.location = new vscode.Location(vscode.Uri.file(frame.file), new vscode.Position(Math.max(0, frame.line - 1), 0));
   else if (t.file && t.line !== undefined) m.location = new vscode.Location(vscode.Uri.file(t.file), new vscode.Position(t.line, 0));

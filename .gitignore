@@ -9,3 +9,6 @@ TestResults/
 media/codicon.css
 media/codicon.ttf
 *.feature.cs
+.venv/
+__pycache__/
+.pytest_cache/

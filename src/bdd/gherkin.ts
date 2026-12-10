@@ -264,3 +264,8 @@ export function featureTests(feature: Feature, rootNamespace: string, relativeDi
   }));
   return { className, namespace, title: feature.title, line: feature.line, column: feature.column, tests };
 }
+
+/** A result name that exampleFor maps back to the row, for tools that do not name rows themselves. */
+export function exampleResultName(title: string, row: ExampleRow): string {
+  return `${title}(${[...row.values.map(v => JSON.stringify(v)), row.pickle].join(',')})`;
+}

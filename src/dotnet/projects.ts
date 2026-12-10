@@ -16,7 +16,7 @@ export interface TestProject {
   bdd?: 'reqnroll' | 'specflow';
 }
 
-const skippedDirs = new Set(['bin', 'obj', 'node_modules', '.git', '.vs', '.idea', '.vscode', 'TestResults', 'packages']);
+export const skippedDirs = new Set(['bin', 'obj', 'node_modules', '.git', '.vs', '.idea', '.vscode', 'TestResults', 'packages']);
 
 /** Decides from the project file whether it is a test project and which framework it uses. */
 export function classifyProject(xml: string): { isTest: boolean; framework?: Framework; bdd?: 'reqnroll' | 'specflow' } {

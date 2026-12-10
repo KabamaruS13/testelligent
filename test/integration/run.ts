@@ -2,35 +2,60 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { runTests } from '@vscode/test-electron';
+import { testPython } from '../helpers/python';
+
+interface Suite {
+  /** Folder in test/fixtures that becomes the workspace. */
+  fixture: string;
+  settings?: () => Record<string, unknown>;
+  /** Extensions to copy from ~/.vscode/extensions, for debugging. */
+  extensions?: { match: RegExp; needed: string };
+}
+
+const suites: Record<string, Suite> = {
+  dotnet: { fixture: 'Samples' },
+  'dotnet-debug': { fixture: 'Samples', extensions: { match: /^ms-dotnettools\.(csharp|vscode-dotnet-runtime)-/, needed: 'ms-dotnettools.csharp' } },
+  python: { fixture: 'Python', settings: () => ({ 'testelligent.python.interpreterPath': testPython() }) },
+  'python-debug': { fixture: 'Python', settings: () => ({ 'testelligent.python.interpreterPath': testPython() }), extensions: { match: /^ms-python\.(debugpy|python|vscode-pylance|vscode-python-envs)-/, needed: 'ms-python.debugpy' } },
+};
 
 /**
- * Copies the sample projects to a temporary folder and runs suite.ts inside an isolated VS Code. Set VSCODE_PATH to use an installed one.
- * With `--debug`, runs debug.ts instead, with copies of Microsoft's C# extensions from ~/.vscode/extensions (install them first).
+ * Copies sample projects to a temporary folder and runs the suite of the same name inside an isolated VS Code.
+ * Takes suite names as arguments. Set VSCODE_PATH to use an installed VS Code.
  */
-async function main() {
-  const debug = process.argv.includes('--debug');
+async function runSuite(name: string) {
+  const suite = suites[name];
+  if (!suite) throw new Error(`Unknown suite ${name}. Known: ${Object.keys(suites).join(', ')}`);
+  console.log(`\nSuite ${name}`);
   const base = fs.realpathSync(fs.mkdtempSync(path.join(process.env.TESTELLIGENT_TMP ?? os.tmpdir(), 'testelligent-')));
-  const workspace = path.join(base, 'Samples');
-  const source = path.resolve(__dirname, '../../../test/fixtures/Samples');
-  fs.cpSync(source, workspace, { recursive: true, filter: f => !/[\\/](bin|obj|TestResults)$/.test(f) });
+  const workspace = path.join(base, suite.fixture);
+  const source = path.resolve(__dirname, '../../../test/fixtures', suite.fixture);
+  fs.cpSync(source, workspace, { recursive: true, filter: f => !/[\\/](bin|obj|TestResults|__pycache__|\.pytest_cache)$/.test(f) });
   const extensions = path.join(base, 'ext');
   fs.mkdirSync(extensions);
-  if (debug) {
+  if (suite.extensions) {
     const installed = path.join(os.homedir(), '.vscode', 'extensions');
-    const needed = fs.readdirSync(installed).filter(d => /^ms-dotnettools\.(csharp|vscode-dotnet-runtime)-/.test(d));
-    if (!needed.some(d => d.startsWith('ms-dotnettools.csharp-'))) throw new Error('Install the C# extension (ms-dotnettools.csharp) in VS Code first.');
-    for (const d of needed) fs.cpSync(path.join(installed, d), path.join(extensions, d), { recursive: true });
+    const found = fs.readdirSync(installed).filter(d => suite.extensions!.match.test(d));
+    if (!found.some(d => d.startsWith(suite.extensions!.needed + '-'))) throw new Error(`Install the ${suite.extensions.needed} extension in VS Code first.`);
+    for (const d of found) fs.cpSync(path.join(installed, d), path.join(extensions, d), { recursive: true });
   }
+  const user = path.join(base, 'user');
+  fs.mkdirSync(path.join(user, 'User'), { recursive: true });
+  fs.writeFileSync(path.join(user, 'User', 'settings.json'), JSON.stringify(suite.settings?.() ?? {}));
   try {
     await runTests({
       vscodeExecutablePath: process.env.VSCODE_PATH,
       extensionDevelopmentPath: path.resolve(__dirname, '../../..'),
-      extensionTestsPath: path.resolve(__dirname, debug ? 'debug.js' : 'suite.js'),
-      launchArgs: [workspace, '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', ...(debug ? [] : ['--disable-extensions']),
-        '--user-data-dir', path.join(base, 'user'), '--extensions-dir', extensions],
+      extensionTestsPath: path.resolve(__dirname, `${name}.js`),
+      launchArgs: [workspace, '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', ...(suite.extensions ? [] : ['--disable-extensions']),
+        '--user-data-dir', user, '--extensions-dir', extensions],
     });
   } finally {
     fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
+}
+
+async function main() {
+  for (const name of process.argv.slice(2)) await runSuite(name);
 }
 main().catch(e => { console.error(e); process.exit(1); });

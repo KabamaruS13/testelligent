@@ -3,7 +3,7 @@ import { featureTests, parseFeature } from '../bdd/gherkin';
 import type { LanguageAdapter, ScanContext, ScanOutput } from '../languages/adapter';
 import { scanCSharp } from './csharp';
 import { buildFilter } from './filter';
-import { findProjectFiles, projectSourceFiles, readTestProject, type TestProject } from './projects';
+import { findProjectFiles, projectSourceFiles, readTestProject, skippedDirs, type TestProject } from './projects';
 import { buildProject, runProject } from './runner';
 
 const dotnetPath = (settings: <T>(key: string, fallback: T) => T) => settings('dotnetPath', '').trim() || 'dotnet';
@@ -45,6 +45,7 @@ export const dotnetAdapter: LanguageAdapter<TestProject> = {
   watch: '**/*.{cs,csproj,feature}',
   isProjectFile: f => f.endsWith('.csproj'),
   isSourceFile: f => /\.(cs|feature)$/.test(f),
+  skippedDirs,
   debugger: { extension: 'ms-dotnettools.csharp', name: 'C#' },
 
   findProjects(root) {

@@ -29,12 +29,10 @@ export function listFiles(root: string, wanted: (name: string) => boolean, o: Li
   return files.sort();
 }
 
-/** The projects that own a file: those in the closest folder above it. Several can share a folder. */
-export function owningProjects<T extends { dir: string }>(file: string, projects: readonly T[]): T[] {
-  const above = projects.filter(p => {
+/** The projects whose folder holds a file, at any depth. Each decides for itself whether the file is its own. */
+export function projectsAbove<T extends { dir: string }>(file: string, projects: readonly T[]): T[] {
+  return projects.filter(p => {
     const rel = path.relative(p.dir, file);
     return !rel.startsWith('..') && !path.isAbsolute(rel);
   });
-  const longest = Math.max(0, ...above.map(p => p.dir.length));
-  return above.filter(p => p.dir.length === longest);
 }

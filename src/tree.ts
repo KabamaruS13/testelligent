@@ -1,6 +1,6 @@
 /** Builds the Unit Tests tree for the panel: grouping, filtering, counts. Plain TypeScript. */
 
-import { caseLabel, caseLine, classNameOf, refToString, type CaseResult, type Status, type TestInfo, type TestModel, type TestState } from './model';
+import { caseLabel, caseLine, classNameOf, fullName, namespaceFile, refToString, type CaseResult, type Status, type TestInfo, type TestModel, type TestState } from './model';
 
 export { caseLabel };
 
@@ -41,6 +41,8 @@ export interface ViewNode {
   gherkin?: boolean;
   /** A namespace that is really a source file. */
   isFile?: boolean;
+  /** A namespace that is really a folder, holding feature files. */
+  isFolder?: boolean;
   children?: ViewNode[];
 }
 
@@ -171,7 +173,8 @@ function namespaceNodes(tests: TestInfo[], model: TestModel, prefix: string, pro
     const ref = p ? refToString({ kind: 'namespace', project: p, namespace: ns }) : '';
     const node = group('namespace', `${prefix}n:${project ?? '*'}|${ns}`, ref, ns, classNodes(list, model, prefix, false));
     if (!ref) node.testIds = list.map(t => t.id);
-    if (p && model.projects.get(p)?.fileNamespaces) { node.isFile = true; node.canOpen = list.some(t => t.file !== undefined); }
+    if (p && namespaceFile(model, list[0])) { node.isFile = true; node.canOpen = true; }
+    else if (p && model.projects.get(p)?.fileNamespaces) node.isFolder = true;
     out.push(node);
   }
   return out;
@@ -224,13 +227,13 @@ export function buildTree(tests: readonly TestInfo[], model: TestModel, o: TreeO
       return roots; // keep the outcome order
     }
     case 'flat':
-      roots = shown.map(t => testNode(t, model, '', t.title ? `${model.classLocation(t.project, t.className)?.title ?? t.className} › ${t.title}` : `${t.className}.${t.method}`));
+      roots = shown.map(t => testNode(t, model, '', fullName(model, t)));
       break;
   }
   return roots.sort(byLabel);
 }
 
-export const frameworkLabel: Record<string, string> = { xunit: 'xUnit', nunit: 'NUnit', mstest: 'MSTest' };
+export const frameworkLabel: Record<string, string> = { xunit: 'xUnit', nunit: 'NUnit', mstest: 'MSTest', pytest: 'pytest', unittest: 'unittest', behave: 'behave' };
 
 /** Every node id in the tree, depth first. */
 export function* walk(nodes: readonly ViewNode[]): Generator<ViewNode> {

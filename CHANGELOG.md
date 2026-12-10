@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Python: pytest and unittest tests, with marks as categories, and one result per parameter set or subtest.
+- Gherkin in Python: behave and pytest-bdd scenarios, listed by title under their feature.
+- One run can mix .NET and Python projects.
+- New settings to pick the Python interpreter and framework, pass extra arguments, and switch a language off.
+
 ## 0.1.1
 
 - Published as **Testelligent: Test Manager** (`KabamaruS13.testelligent-test-manager`).

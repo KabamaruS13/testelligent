@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { linkify } from './links';
-import { caseLine, parseRef, refMatches, refToString, type Ref, type Status, type TestInfo, type TestModel } from './model';
+import { caseLine, fullName, namespaceFile, parseRef, refMatches, refToString, type Ref, type Status, type TestInfo, type TestModel } from './model';
 import type { Runs } from './runs';
 import { validEnvName, type EnvVar, type Sessions } from './sessions';
 import { allStatuses, buildTree, caseLabel, countTests, groupByLabels, walk, type GroupBy, type StatusFilter, type ViewNode } from './tree';
@@ -149,12 +149,13 @@ export class UnitTestsPanel implements vscode.WebviewViewProvider, vscode.Dispos
     const { model } = this.deps;
     // Links show paths relative to the workspace; they still open the full path.
     const short = (p: Part): Part => p.file ? { ...p, text: p.text.replace(p.file, vscode.workspace.asRelativePath(p.file, false)) } : p;
-    const lines = (text: string | undefined): Part[][] => (text ?? '').split('\n').map(l => linkify(l).map(short));
+    const linesIn = (dir?: string) => (text: string | undefined): Part[][] => (text ?? '').split('\n').map(l => linkify(l, dir).map(short));
     const r = parseRef(n.ref);
     if (r?.kind === 'test' || r?.kind === 'case') {
       const t = model.test(r.id);
       if (!t) return undefined;
       const s = model.state(t.id);
+      const lines = linesIn(model.projects.get(t.project)?.dir);
       const results = r.kind === 'case' ? s.results.filter(x => x.name === r.name) : s.results;
       const sections: Section[] = [];
       const many = results.length > 1;
@@ -169,11 +170,7 @@ export class UnitTestsPanel implements vscode.WebviewViewProvider, vscode.Dispos
         if (x.stderr) sections.push({ title: 'Error output', tone: 'error', lines: lines(x.stderr) });
         if (!many && !x.message && !x.stackTrace && !x.stdout && !x.stderr) sections.push({ tone: 'muted', lines: lines(x.outcome === 'passed' ? 'Passed, with no output.' : 'No output.') });
       }
-      const owner = t.title ? model.classLocation(t.project, t.className)?.title ?? t.className : t.className;
-      const name = t.title ?? t.method;
-      const title = t.title
-        ? `${owner} › ${name}${r.kind === 'case' ? ` › ${caseLabel(r.name, t)}` : ''}`
-        : r.kind === 'case' ? `${t.className}.${caseLabel(r.name, t)}` : `${t.className}.${t.method}`;
+      const title = r.kind !== 'case' ? fullName(model, t) : t.title ? `${fullName(model, t)} › ${caseLabel(r.name, t)}` : fullName(model, t, caseLabel(r.name, t));
       const status = r.kind === 'case' ? (results[0]?.outcome ?? 'none') as Status : s.status;
       const duration = r.kind === 'case' ? results[0]?.durationMs : s.durationMs;
       return { title, status, duration, outdated: s.outdated, ref: n.ref, canOpen: !!t.file, sections };
@@ -189,8 +186,7 @@ export class UnitTestsPanel implements vscode.WebviewViewProvider, vscode.Dispos
     if (counts.running) parts.push(`${counts.running} running`);
     const failed = model.failed(tests).slice(0, 200).map(t => {
       const first = model.state(t.id).results.find(x => x.outcome === 'failed');
-      const label = t.title ? `${model.classLocation(t.project, t.className)?.title ?? t.className} › ${t.title}` : `${t.className}.${t.method}`;
-      return { ref: refToString({ kind: 'test', id: t.id }), label, message: first?.message?.split('\n')[0] };
+      return { ref: refToString({ kind: 'test', id: t.id }), label: fullName(model, t), message: first?.message?.split('\n')[0] };
     });
     return { title: n.label, status: n.status, duration: n.durationMs, ref: n.ref, canOpen: n.canOpen, sections: [{ tone: 'muted', lines: [[{ text: parts.join(', ') }]] }], failed };
   }
@@ -292,7 +288,8 @@ export class UnitTestsPanel implements vscode.WebviewViewProvider, vscode.Dispos
       await openFile(model.projects.get(r.project)?.file ?? r.project, 0);
     } else if (r.kind === 'namespace') {
       const t = model.projectTests(r.project).find(x => x.namespace === r.namespace && x.file);
-      if (t?.file && model.projects.get(r.project)?.fileNamespaces) await openFile(t.file, 0);
+      const file = t && namespaceFile(model, t);
+      if (file) await openFile(file, 0);
     }
   }
 
