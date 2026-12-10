@@ -176,6 +176,7 @@ for (const app of ['pytest_bdd_app', 'behave_app']) {
 
     const only = await run(app, { only: t => t.title === 'Add <a> and <b>' });
     assert.equal(only.r.results.length, 3);
+    assert.ok(only.r.results.every(x => x.outcome !== 'skipped'));
   });
 }
 

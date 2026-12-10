@@ -1,16 +1,15 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { exampleResultName, parseFeature, type Feature } from '../bdd/gherkin';
+import { featureGroup, featureReader, ScenarioLines, scanFeatures, slashes } from '../bdd/features';
+import { exampleResultName } from '../bdd/gherkin';
 import type { LanguageAdapter, RunContext, ScanContext, ScanOutput } from '../languages/adapter';
 import { listFiles } from '../languages/files';
 import { ReportTail, runProcess } from '../languages/process';
-import { classNameOf, type SourceTest, type TestInfo } from '../model';
+import { classNameOf, type TestInfo } from '../model';
 import type { Outcome, TestResult } from '../results';
 import { findPythonProjects, findVirtualEnvironment, isPythonProjectFile, matchesAny, skippedDirs, type PythonProject } from './projects';
 import { pytestBddName, scanPython } from './scan';
-
-const slashes = (p: string) => p.split(path.sep).join('/');
 
 /** The project's test files: those its framework would look at. */
 function testFiles(p: PythonProject, projectDirs: readonly string[]): string[] {
@@ -20,48 +19,13 @@ function testFiles(p: PythonProject, projectDirs: readonly string[]): string[] {
   return files.filter(f => allowed.some(a => f === a || f.startsWith(a + path.sep)));
 }
 
-/** Tests of a feature file, shown under the feature's title in the file's folder. */
-function featureGroup(p: PythonProject, file: string, feature: Feature) {
-  const folder = slashes(path.relative(p.dir, path.dirname(file)));
-  const classPath = [feature.title || path.basename(file)];
-  const className = classNameOf(folder, classPath);
-  const test = (s: Feature['scenarios'][number], method: string, runId: string): SourceTest => ({
-    namespace: folder, classPath, className, method, file, line: s.line, column: s.column,
-    categories: s.tags.filter(t => t.toLowerCase() !== 'ignore'), parameterized: s.outline, title: s.title,
-    bdd: { header: s.header, examples: s.examples }, runId,
-  });
-  return { location: { className, file, line: feature.line, column: feature.column, title: feature.title }, test };
-}
-
 export function scanPythonProject(p: PythonProject, context: ScanContext): ScanOutput {
   const out: ScanOutput = { tests: [], classes: [], notes: [] };
-  const features = new Map<string, Feature | undefined>();
-  const feature = (file: string): Feature | undefined => {
-    if (features.has(file)) return features.get(file);
-    let f: Feature | undefined;
-    try { f = parseFeature(context.read(file)); } catch (e) { out.notes.push(`Could not read ${file}: ${(e as Error).message}`); }
-    if (f?.language) { out.notes.push(`${file}: only English Gherkin keywords are read; "# language: ${f.language}" is skipped.`); f = undefined; }
-    features.set(file, f);
-    return f;
-  };
+  const feature = featureReader(context, out.notes);
   const located = new Set<string>();
   const locate = (c: ScanOutput['classes'][number]) => { if (!located.has(c.className)) { located.add(c.className); out.classes.push(c); } };
 
-  if (p.framework === 'behave') {
-    for (const file of listFiles(p.featuresDir!, n => n.endsWith('.feature'), { skip: skippedDirs })) {
-      const f = feature(file);
-      if (!f) continue;
-      const g = featureGroup(p, file, f);
-      locate(g.location);
-      const seen = new Map<string, number>();
-      for (const s of f.scenarios) {
-        const n = (seen.get(s.title) ?? 0) + 1;
-        seen.set(s.title, n);
-        out.tests.push(g.test(s, n > 1 ? `${s.title} #${n}` : s.title, `${slashes(path.relative(p.dir, file))}:${s.line + 1}`));
-      }
-    }
-    return out;
-  }
+  if (p.framework === 'behave') return scanFeatures(p.dir, listFiles(p.featuresDir!, n => n.endsWith('.feature'), { skip: skippedDirs }), context);
 
   for (const file of testFiles(p, context.projectDirs)) {
     let text: string;
@@ -77,7 +41,7 @@ export function scanPythonProject(p: PythonProject, context: ScanContext): ScanO
       const f = b && feature(b.file);
       const s = f?.scenarios.find(x => x.title === b!.title);
       if (f && s) {
-        const g = featureGroup(p, b!.file, f);
+        const g = featureGroup(p.dir, b!.file, f);
         locate(g.location);
         out.tests.push(g.test(s, t.name, runId));
         continue;
@@ -97,7 +61,7 @@ export function scanPythonProject(p: PythonProject, context: ScanContext): ScanO
       for (const featureFile of files) {
         const f = feature(featureFile);
         if (!f) continue;
-        const g = featureGroup(p, featureFile, f);
+        const g = featureGroup(p.dir, featureFile, f);
         locate(g.location);
         for (const s of f.scenarios) {
           if (byHand.has(`${featureFile}\n${s.title}`)) continue;
@@ -138,20 +102,14 @@ const runIdOf = (t: TestInfo) => t.runId ?? [t.namespace, ...t.classPath, t.meth
 /** Turns reporter events into results, named the way the source scan names tests. */
 export class EventMapper {
   private readonly byId = new Map<string, TestInfo>();
-  private readonly byLine = new Map<string, { test: TestInfo; row?: number }>();
+  private readonly lines: ScenarioLines;
   readonly results: TestResult[] = [];
   readonly messages: string[] = [];
   private readonly reported = new Set<TestInfo>();
 
   constructor(private readonly project: PythonProject, private readonly tests: readonly TestInfo[]) {
-    for (const t of tests) {
-      const id = runIdOf(t);
-      this.byId.set(id, t);
-      if (project.framework !== 'behave') continue;
-      this.byLine.set(id, { test: t });
-      const file = id.slice(0, id.lastIndexOf(':'));
-      t.bdd?.examples.forEach((e, row) => this.byLine.set(`${file}:${e.line + 1}`, { test: t, row }));
-    }
+    for (const t of tests) this.byId.set(runIdOf(t), t);
+    this.lines = new ScenarioLines(project.framework === 'behave' ? tests : []);
   }
 
   add(e: Event): TestResult[] {
@@ -168,10 +126,9 @@ export class EventMapper {
       return stuck.map(t => this.result(t, { ...e, outcome: e.skipped ? 'skipped' : 'failed', message, stack: e.skipped ? undefined : e.error }, t.method));
     }
     if (this.project.framework === 'behave') {
-      const hit = this.byLine.get(`${e.path}:${e.line}`);
-      if (!hit) return []; // a scenario outside the selection, which behave reports as skipped
-      const row = hit.row === undefined ? undefined : hit.test.bdd?.examples[hit.row];
-      return [this.result(hit.test, e, row ? exampleResultName(hit.test.title ?? hit.test.method, row) : hit.test.method)];
+      const hit = this.lines.find(e.path, e.line ?? 0);
+      // Without a hit, it is a scenario outside the selection, which behave reports as skipped.
+      return hit ? [this.result(hit.test, e, hit.name)] : [];
     }
     const classes = e.classes ?? [];
     const name = e.name ?? '';
@@ -208,7 +165,7 @@ async function findPython(p: PythonProject, c: Pick<RunContext, 'settings' | 'in
 export const pythonAdapter: LanguageAdapter<PythonProject> = {
   id: 'python',
   label: 'Python',
-  watch: '**/*.{py,feature,toml,ini,cfg}',
+  watch: ['**/*.{py,feature,toml,ini,cfg}'],
   isProjectFile: isPythonProjectFile,
   isSourceFile: f => /\.(py|feature)$/.test(f),
   skippedDirs,

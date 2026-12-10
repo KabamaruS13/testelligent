@@ -1,0 +1,8 @@
+{
+  "name": "playwright-app",
+  "private": true,
+  "version": "0.0.0",
+  "devDependencies": {
+    "@playwright/test": "^1.66.0"
+  }
+}

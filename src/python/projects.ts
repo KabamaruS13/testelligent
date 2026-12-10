@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { SourceProject } from '../languages/adapter';
 import { listFiles } from '../languages/files';
+import { globToRegExp } from '../languages/globs';
 import { scanPython } from './scan';
 
 export interface PythonProject extends SourceProject {
@@ -23,7 +24,6 @@ const isMarker = (name: string) => markers.includes(name);
 export const isPythonProjectFile = (file: string) => isMarker(path.basename(file)) || path.basename(file) === 'behave.ini';
 
 const read = (file: string) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
-const globToRegExp = (glob: string) => new RegExp('^' + glob.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
 export const matchesAny = (name: string, globs: readonly string[]) => globs.some(g => globToRegExp(g).test(name));
 
 /** A value from pytest's settings in an ini or TOML file: words on the line, on indented lines below, or a TOML list. */

@@ -1,6 +1,7 @@
 /** File locations in stack traces and messages, for links and inline failures. */
 
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export interface StackLocation {
   file: string;
@@ -19,9 +20,16 @@ const patterns = [
   /(?<link>(?<file>(?:[A-Za-z]:)?[^\s():]*\.cs)\((?<line>\d+),\d+\))/g,
   // Python: `File "/p/a b.py", line 3, in test_x`
   /\bFile (?<link>"(?<file>[^"]+)", line (?<line>\d+))/g,
+  // JavaScript: `at f (/p/my dir/x.ts:3:5)`, `at file:///p/x.mjs:3:5`
+  /(?<![^\s("'])(?<link>(?<file>(?:file:\/\/|[A-Za-z]:[\\/]|\/)[^():*?"<>|\n]+?\.[cm]?[jt]sx?):(?<line>\d+):\d+)/g,
+  /(?<link>(?<file>[^\s:"'()<>]+\.[cm]?[jt]sx?):(?<line>\d+):\d+)/g,
   // pytest and behave: `tests/test_a.py:13: AssertionError`, `features/a.feature:15`
   /(?<link>(?<file>(?:[A-Za-z]:[\\/])?[^\s:"'()<>]+\.(?:py|feature)):(?<line>\d+))(?!\d)/g,
 ];
+
+function fileFromUrl(url: string): string {
+  try { return fileURLToPath(url); } catch { return url; }
+}
 
 /**
  * Splits a line of output into text and links. Relative paths start at `baseDir`;
@@ -34,7 +42,8 @@ export function linkify(text: string, baseDir?: string): LinkPart[] {
       const { link, file, line } = m.groups!;
       const start = m.index + m[0].indexOf(link);
       if (found.some(f => start < f.start + f.link.length && f.start < start + link.length)) continue;
-      found.push({ start, link, file: baseDir && !path.isAbsolute(file) ? path.resolve(baseDir, file) : file.trim(), line: Number(line) });
+      const plain = file.startsWith('file://') ? fileFromUrl(file) : file.trim();
+      found.push({ start, link, file: baseDir && !path.isAbsolute(plain) ? path.resolve(baseDir, plain) : plain, line: Number(line) });
     }
   }
   const parts: LinkPart[] = [];

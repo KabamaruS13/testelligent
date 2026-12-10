@@ -233,7 +233,7 @@ export function buildTree(tests: readonly TestInfo[], model: TestModel, o: TreeO
   return roots.sort(byLabel);
 }
 
-export const frameworkLabel: Record<string, string> = { xunit: 'xUnit', nunit: 'NUnit', mstest: 'MSTest', pytest: 'pytest', unittest: 'unittest', behave: 'behave' };
+export const frameworkLabel: Record<string, string> = { xunit: 'xUnit', nunit: 'NUnit', mstest: 'MSTest', pytest: 'pytest', unittest: 'unittest', behave: 'behave', jest: 'Jest', vitest: 'Vitest', mocha: 'Mocha', playwright: 'Playwright', cucumber: 'Cucumber.js' };
 
 /** Every node id in the tree, depth first. */
 export function* walk(nodes: readonly ViewNode[]): Generator<ViewNode> {

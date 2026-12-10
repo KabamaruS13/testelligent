@@ -42,7 +42,7 @@ export function scanDotnetProject(p: TestProject, context: ScanContext): ScanOut
 export const dotnetAdapter: LanguageAdapter<TestProject> = {
   id: 'dotnet',
   label: '.NET',
-  watch: '**/*.{cs,csproj,feature}',
+  watch: ['**/*.{cs,csproj,feature}'],
   isProjectFile: f => f.endsWith('.csproj'),
   isSourceFile: f => /\.(cs|feature)$/.test(f),
   skippedDirs,

@@ -1,0 +1,5 @@
+{
+  "name": "javascript-samples",
+  "private": true,
+  "workspaces": ["jest-app", "vitest-app", "mocha-app", "playwright-app", "cucumber-app"]
+}

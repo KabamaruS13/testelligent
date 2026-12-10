@@ -2,11 +2,14 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { runTests } from '@vscode/test-electron';
+import { javascriptSamples } from '../helpers/javascript';
 import { testPython } from '../helpers/python';
 
 interface Suite {
   /** Folder in test/fixtures that becomes the workspace. */
   fixture: string;
+  /** Installed packages to link into the workspace rather than copy. */
+  modules?: () => string;
   settings?: () => Record<string, unknown>;
   /** Extensions to copy from ~/.vscode/extensions, for debugging. */
   extensions?: { match: RegExp; needed: string };
@@ -15,6 +18,8 @@ interface Suite {
 const suites: Record<string, Suite> = {
   dotnet: { fixture: 'Samples' },
   'dotnet-debug': { fixture: 'Samples', extensions: { match: /^ms-dotnettools\.(csharp|vscode-dotnet-runtime)-/, needed: 'ms-dotnettools.csharp' } },
+  javascript: { fixture: 'JavaScript', modules: javascriptSamples },
+  'javascript-debug': { fixture: 'JavaScript', modules: javascriptSamples },
   python: { fixture: 'Python', settings: () => ({ 'testelligent.python.interpreterPath': testPython() }) },
   'python-debug': { fixture: 'Python', settings: () => ({ 'testelligent.python.interpreterPath': testPython() }), extensions: { match: /^ms-python\.(debugpy|python|vscode-pylance|vscode-python-envs)-/, needed: 'ms-python.debugpy' } },
 };
@@ -30,7 +35,8 @@ async function runSuite(name: string) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(process.env.TESTELLIGENT_TMP ?? os.tmpdir(), 'testelligent-')));
   const workspace = path.join(base, suite.fixture);
   const source = path.resolve(__dirname, '../../../test/fixtures', suite.fixture);
-  fs.cpSync(source, workspace, { recursive: true, filter: f => !/[\\/](bin|obj|TestResults|__pycache__|\.pytest_cache)$/.test(f) });
+  fs.cpSync(source, workspace, { recursive: true, filter: f => !/[\\/](bin|obj|TestResults|node_modules|test-results|__pycache__|\.pytest_cache)$/.test(f) });
+  if (suite.modules) fs.symlinkSync(path.join(suite.modules(), 'node_modules'), path.join(workspace, 'node_modules'), 'junction');
   const extensions = path.join(base, 'ext');
   fs.mkdirSync(extensions);
   if (suite.extensions) {

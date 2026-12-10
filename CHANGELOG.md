@@ -4,8 +4,10 @@
 
 - Python: pytest and unittest tests, with marks as categories, and one result per parameter set or subtest.
 - Gherkin in Python: behave and pytest-bdd scenarios, listed by title under their feature.
-- One run can mix .NET and Python projects.
-- New settings to pick the Python interpreter and framework, pass extra arguments, and switch a language off.
+- JavaScript and TypeScript: Jest, Vitest, Mocha and Playwright Test, with one result per row of `each` tests and per browser project.
+- Gherkin in JavaScript: Cucumber.js scenarios.
+- One run can mix languages.
+- New settings to pick the Python interpreter and framework and the Node.js command, pass extra arguments, and switch a language off.
 
 ## 0.1.1
 
