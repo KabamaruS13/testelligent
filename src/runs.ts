@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { Discovery } from './discovery';
-import type { DebugHandle, RunContext, Settings } from './languages/adapter';
+import type { DebugHandle, DebugOptions, RunContext, Settings } from './languages/adapter';
 import { testId, type Ref, type TestInfo, type TestModel } from './model';
 
 export interface RunRequest {
@@ -89,10 +89,10 @@ export class Runs implements vscode.Disposable {
   private async debuggersReady(tests: readonly TestInfo[]): Promise<boolean> {
     for (const project of new Set(tests.map(t => t.project))) {
       const adapter = this.discovery.project(project)?.adapter;
-      const needed = adapter?.debugger;
-      if (!needed || vscode.extensions.getExtension(needed.extension)) continue;
+      const needed = adapter?.debugger && [adapter.debugger, ...(adapter.debugger.needs ?? [])].find(d => !vscode.extensions.getExtension(d.extension));
+      if (!needed) continue;
       const show = `Show ${needed.name} Extension`;
-      const pick = await vscode.window.showErrorMessage(`Debugging ${adapter.label} tests needs the ${needed.name} extension (${needed.extension}), which provides the debugger.`, show);
+      const pick = await vscode.window.showErrorMessage(`Debugging ${adapter.label} tests needs the ${needed.name} extension (${needed.extension}), which ${needed.extension === adapter!.debugger!.extension ? 'provides the debugger' : `${adapter!.debugger!.name} relies on`}.`, show);
       if (pick) await vscode.commands.executeCommand('workbench.extensions.search', `@id:${needed.extension}`);
       return false;
     }
@@ -195,7 +195,7 @@ export class Runs implements vscode.Disposable {
           const t = live.test ? this.model.test(testId(i.path, live.test.className, live.test.method)) : live.name ? this.model.matchLive(live.name, i.tests) : undefined;
           if (t) { this.model.applyLive(t, live.outcome); update(t); }
         },
-        startDebugging: configuration => this.startDebugging(i.name, i.project.dir, configuration, sessions, listeners),
+        startDebugging: (configuration, options) => this.startDebugging(i.name, i.project.dir, configuration, options ?? {}, sessions, listeners),
       };
     });
     const problems = new Map<string, string[]>();
@@ -233,7 +233,7 @@ export class Runs implements vscode.Disposable {
     }
   }
 
-  private async startDebugging(name: string, dir: string, configuration: Record<string, unknown>, sessions: vscode.DebugSession[], listeners: vscode.Disposable[]): Promise<DebugHandle> {
+  private async startDebugging(name: string, dir: string, configuration: Record<string, unknown>, options: DebugOptions, sessions: vscode.DebugSession[], listeners: vscode.Disposable[]): Promise<DebugHandle> {
     // A marker in the configuration tells our session from any other that starts meanwhile.
     const marker = `testelligent-${Math.random().toString(36).slice(2)}`;
     let end!: () => void;
@@ -241,6 +241,15 @@ export class Runs implements vscode.Disposable {
     listeners.push(
       vscode.debug.onDidStartDebugSession(s => { if (s.configuration.testelligentRun === marker && !s.parentSession) sessions.push(s); }),
       vscode.debug.onDidTerminateDebugSession(s => { if (s.configuration.testelligentRun === marker && !s.parentSession) end(); }));
+    const { sourceFile } = options;
+    if (sourceFile) {
+      listeners.push(vscode.debug.registerDebugAdapterTrackerFactory(String(configuration.type), {
+        // Trackers see each message before VS Code does, so a corrected path is the one it shows.
+        createDebugAdapterTracker: session => session.configuration.testelligentRun !== marker ? undefined : {
+          onDidSendMessage: m => { for (const frame of m?.type === 'response' && m.command === 'stackTrace' ? m.body?.stackFrames ?? [] : []) if (frame.source?.path) frame.source.path = sourceFile(frame.source.path); },
+        },
+      }));
+    }
     const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(dir));
     const started = await vscode.debug.startDebugging(folder, { ...configuration, name: `Testelligent: ${name}`, testelligentRun: marker } as unknown as vscode.DebugConfiguration);
     if (!started) end();

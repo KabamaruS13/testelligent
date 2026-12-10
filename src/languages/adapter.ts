@@ -33,6 +33,11 @@ export interface ScanContext {
 /** Reads `testelligent.<key>` from the settings. */
 export type Settings = <T>(key: string, fallback: T) => T;
 
+export interface DebugOptions {
+  /** The file to show for one the debugger names, when it names copies instead of sources. */
+  sourceFile?(file: string): string;
+}
+
 export interface DebugHandle {
   started: boolean;
   /** Resolves when the debug session ends. */
@@ -60,7 +65,7 @@ export interface RunContext extends ProcessContext {
   debug: boolean;
   onLive(result: LiveResult): void;
   /** Starts a VS Code debug session with a launch configuration (without its name). */
-  startDebugging(configuration: { type: string; request: 'launch' | 'attach'; [key: string]: unknown }): Promise<DebugHandle>;
+  startDebugging(configuration: { type: string; request: 'launch' | 'attach'; [key: string]: unknown }, options?: DebugOptions): Promise<DebugHandle>;
 }
 
 export interface RunOutcome {
@@ -73,6 +78,8 @@ export interface RunOutcome {
 }
 
 export interface BuildOutcome { ok: boolean; cancelled: boolean; errors: string[] }
+
+export interface DebuggerExtension { extension: string; name: string }
 
 export interface LanguageAdapter<P extends SourceProject = SourceProject> {
   id: string;
@@ -97,5 +104,5 @@ export interface LanguageAdapter<P extends SourceProject = SourceProject> {
   /** For tools that run several projects in one go: projects with the same key are run by a single call. */
   runTogether?: { key(project: P): string; run(items: { project: P; context: RunContext }[]): Promise<RunOutcome[]> };
   /** The VS Code extension that provides the debugger, if one is needed. */
-  debugger?: { extension: string; name: string };
+  debugger?: DebuggerExtension & { /** Others it cannot work without, when it does not install them itself. */ needs?: DebuggerExtension[] };
 }

@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import type { RunContext } from '../../src/languages/adapter';
 import { stackLocations } from '../../src/links';
 import { caseLabel, TestModel, type TestInfo } from '../../src/model';
-import { jvmAdapter, ownFrames } from '../../src/jvm/adapter';
+import { jvmAdapter, ownFrames, sourceOf } from '../../src/jvm/adapter';
 import { findJvmProjects } from '../../src/jvm/projects';
 import { scanJvm } from '../../src/jvm/scan';
 
@@ -135,6 +135,15 @@ test('stack traces keep the build\'s own frames, with full paths', () => {
   assert.equal(ownFrames('E\n\tat p.A.m(A.java:5)', twins, ['/w/two', '/w']), '\tat p.A.m(/w/two/src/p/A.java:5)');
   assert.equal(ownFrames('E\n\tat org.X.y(X.java:1)', sources), '\tat org.X.y(X.java:1)');
   assert.deepEqual(stackLocations('\tat q.A.m(/w/my src/A.java:5)\n[ERROR] /w/B.java:[12,5] oops\ne: file:///w/K.kt:3:1 oops').map(l => `${l.file}:${l.line}`), ['/w/my src/A.java:5', '/w/B.java:12', '/w/K.kt:3']);
+});
+
+test('finds the source behind a copy in a build folder', () => {
+  const p = { dir: '/w/one', buildRoot: '/w', sources: new Map([['A.kt', ['/w/one/src/test/kotlin/p/A.kt', '/w/one/src/test/kotlin/q/A.kt', '/w/two/src/test/kotlin/p/A.kt']]]) };
+  assert.equal(sourceOf('/w/one/bin/test/q/A.kt', p), '/w/one/src/test/kotlin/q/A.kt');
+  assert.equal(sourceOf('/w/two/bin/test/p/A.kt', p), '/w/two/src/test/kotlin/p/A.kt');
+  assert.equal(sourceOf('/w/one/src/test/kotlin/p/A.kt', p), '/w/one/src/test/kotlin/p/A.kt');
+  assert.equal(sourceOf('/elsewhere/A.kt', p), '/elsewhere/A.kt');
+  assert.equal(sourceOf('/w/one/B.kt', p), '/w/one/B.kt');
 });
 
 const skip = !!process.env.TESTELLIGENT_SKIP_JAVA && 'TESTELLIGENT_SKIP_JAVA is set';

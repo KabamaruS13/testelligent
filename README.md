@@ -44,7 +44,7 @@ For .NET:
 For Java and Kotlin:
 
 - A JDK, and Gradle or Maven. Testelligent uses the project's `gradlew` or `mvnw` if there is one. Tested with Gradle 7.6, Maven 3.8, JUnit 4.13, 5.12 and 6.1, TestNG 7.12, Kotest 5.9 and Cucumber-JVM 7 and 8, on Java 17.
-- To **debug** tests, Microsoft's [Debugger for Java](https://marketplace.visualstudio.com/items?itemName=vscjava.vscode-java-debug) extension.
+- To **debug** tests, Microsoft's [Debugger for Java](https://marketplace.visualstudio.com/items?itemName=vscjava.vscode-java-debug) and Red Hat's [Language Support for Java](https://marketplace.visualstudio.com/items?itemName=redhat.java), which it relies on. The first debug run after opening a project waits until the latter has read it. Breakpoints also work in Kotlin files, as long as the file is named after its class.
 
 For Python:
 

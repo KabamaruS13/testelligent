@@ -393,7 +393,24 @@
           "markdownDescription": "Extra arguments for Maven, for example `[\"-o\", \"-Pfast\"]`."
         }
       }
-    }
+    },
+    "languages": [
+      {
+        "id": "kotlin",
+        "aliases": [
+          "Kotlin"
+        ],
+        "extensions": [
+          ".kt",
+          ".kts"
+        ]
+      }
+    ],
+    "breakpoints": [
+      {
+        "language": "kotlin"
+      }
+    ]
   },
   "scripts": {
     "build": "node esbuild.js",
@@ -403,7 +420,7 @@
     "test:vscode": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet python javascript java",
     "vscode:prepublish": "npm run check && node esbuild.js --production",
     "package": "vsce package --no-dependencies",
-    "test:debug": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet-debug python-debug javascript-debug",
+    "test:debug": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet-debug python-debug javascript-debug java-debug",
     "build:java": "node java-reporter/build.js"
   },
   "devDependencies": {

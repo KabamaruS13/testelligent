@@ -315,6 +315,21 @@ export function mavenArguments(items: readonly { project: JvmProject; choice: Ch
   ];
 }
 
+/** Folders where the packages of the build start, the module's own first: the debugger would otherwise open copies in build folders. */
+function sourceRoots(p: JvmProject): string[] {
+  const roots = [...new Set([...p.sources.values()].flat().map(sourceRoot))].filter(r => r.startsWith(p.buildRoot));
+  return roots.sort((a, b) => Number(b.startsWith(p.dir + path.sep)) - Number(a.startsWith(p.dir + path.sep)));
+}
+
+/** The source behind a file the debugger names. Red Hat's Java extension copies Kotlin files to `bin`, and the debugger finds those first. */
+export function sourceOf(file: string, p: Pick<JvmProject, 'dir' | 'buildRoot' | 'sources'>): string {
+  const candidates = p.sources.get(path.basename(file)) ?? [];
+  if (candidates.includes(file) || !file.startsWith(p.buildRoot + path.sep)) return file;
+  const shared = (c: string) => { const a = c.split(path.sep).reverse(); const b = file.split(path.sep).reverse(); let n = 0; while (n < a.length && a[n] === b[n]) n++; return n; };
+  const near = (c: string) => (file.startsWith(c.split(`${path.sep}src${path.sep}`)[0] + path.sep) ? 1 : 0);
+  return [...candidates].sort((a, b) => near(b) - near(a) || shared(b) - shared(a))[0] ?? file;
+}
+
 const freePort = () => new Promise<number>((resolve, reject) => {
   const server = net.createServer().once('error', reject).listen(0, '127.0.0.1', () => { const { port } = server.address() as net.AddressInfo; server.close(() => resolve(port)); });
 });
@@ -386,7 +401,7 @@ async function runBuild(items: readonly Item[]): Promise<RunOutcome[]> {
           lines.push(l);
           if (!port || attached || !/Listening for transport dt_socket at address:/.test(l)) return;
           attached = true;
-          void c.startDebugging({ type: 'java', request: 'attach', hostName: '127.0.0.1', port }).then(s => {
+          void c.startDebugging({ type: 'java', request: 'attach', hostName: '127.0.0.1', port, sourcePaths: sourceRoots(first) }, { sourceFile: f => sourceOf(f, first) }).then(s => {
             if (!s.started) { problem = 'The Java debugger could not attach.'; stop.abort(); }
           });
         },
@@ -418,7 +433,7 @@ export const jvmAdapter: LanguageAdapter<JvmProject> = {
   isSourceFile: f => /\.(java|kt|feature)$/.test(f),
   skippedDirs,
   filesDecideProjects: true,
-  debugger: { extension: 'vscjava.vscode-java-debug', name: 'Debugger for Java' },
+  debugger: { extension: 'vscjava.vscode-java-debug', name: 'Debugger for Java', needs: [{ extension: 'redhat.java', name: 'Language Support for Java' }] },
 
   findProjects: root => findJvmProjects(root),
   scan: scanJvmProject,
