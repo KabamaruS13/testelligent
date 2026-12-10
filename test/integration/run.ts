@@ -16,7 +16,7 @@ const suites: Record<string, Suite> = {
   dotnet: { fixture: 'Samples' },
   'dotnet-debug': { fixture: 'Samples', extensions: { match: /^ms-dotnettools\.(csharp|vscode-dotnet-runtime)-/, needed: 'ms-dotnettools.csharp' } },
   python: { fixture: 'Python', settings: () => ({ 'testelligent.python.interpreterPath': testPython() }) },
-  'python-debug': { fixture: 'Python', settings: () => ({ 'testelligent.python.interpreterPath': testPython() }), extensions: { match: /^ms-python\.debugpy-/, needed: 'ms-python.debugpy' } },
+  'python-debug': { fixture: 'Python', settings: () => ({ 'testelligent.python.interpreterPath': testPython() }), extensions: { match: /^ms-python\.(debugpy|python|vscode-pylance|vscode-python-envs)-/, needed: 'ms-python.debugpy' } },
 };
 
 /**

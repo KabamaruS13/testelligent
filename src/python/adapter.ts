@@ -254,7 +254,7 @@ export const pythonAdapter: LanguageAdapter<PythonProject> = {
     let problem: string | undefined;
     try {
       if (c.debug) {
-        const session = await c.startDebugging({ type: 'debugpy', request: 'launch', ...target, args, cwd: p.dir, env, python: [python], console: 'internalConsole', justMyCode: true });
+        const session = await c.startDebugging({ type: 'debugpy', request: 'launch', ...target, args, cwd: p.dir, env, python, console: 'internalConsole', justMyCode: true });
         if (!session.started) problem = 'The Python debugger could not start.';
         else await Promise.race([session.ended, new Promise<void>(r => { if (c.signal.aborted) r(); else c.signal.addEventListener('abort', () => r(), { once: true }); })]);
         cancelled = c.signal.aborted;

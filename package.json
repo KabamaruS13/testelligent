@@ -306,7 +306,7 @@
     "test:vscode": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet python",
     "vscode:prepublish": "npm run check && node esbuild.js --production",
     "package": "vsce package --no-dependencies",
-    "test:debug": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet-debug"
+    "test:debug": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet-debug python-debug"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",

@@ -195,6 +195,7 @@ export class Runs implements vscode.Disposable {
     } catch (e) {
       out(`${name}: ${(e as Error).message}`);
       this.model.restore(tests.map(t => t.id), (e as Error).message);
+      void vscode.window.showErrorMessage(`Testelligent could not run ${name}: ${(e as Error).message}`, 'Show Output').then(p => { if (p) this.log.show(true); });
     } finally {
       for (const l of listeners) l.dispose();
       for (const d of sessions) void vscode.debug.stopDebugging(d).then(undefined, () => undefined);
