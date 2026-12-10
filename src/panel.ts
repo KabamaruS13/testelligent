@@ -170,7 +170,7 @@ export class UnitTestsPanel implements vscode.WebviewViewProvider, vscode.Dispos
         if (x.stderr) sections.push({ title: 'Error output', tone: 'error', lines: lines(x.stderr) });
         if (!many && !x.message && !x.stackTrace && !x.stdout && !x.stderr) sections.push({ tone: 'muted', lines: lines(x.outcome === 'passed' ? 'Passed, with no output.' : 'No output.') });
       }
-      const title = r.kind !== 'case' ? fullName(model, t) : t.title ? `${fullName(model, t)} › ${caseLabel(r.name, t)}` : fullName(model, t, caseLabel(r.name, t));
+      const title = r.kind !== 'case' ? fullName(model, t) : t.title ? `${fullName(model, t)} › ${caseLabel(r.name, t)}` : fullName(model, t, caseLabel(r.name, t).replace(/^(?=[[(])/, `${t.method} `));
       const status = r.kind === 'case' ? (results[0]?.outcome ?? 'none') as Status : s.status;
       const duration = r.kind === 'case' ? results[0]?.durationMs : s.durationMs;
       return { title, status, duration, outdated: s.outdated, ref: n.ref, canOpen: !!t.file, sections };

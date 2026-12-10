@@ -68,6 +68,8 @@ export interface RunOutcome {
   results: TestResult[];
   /** Messages about the run as a whole. */
   messages: string[];
+  /** Why nothing ran, e.g. a build error. Throwing from run() says the same. */
+  problem?: string;
 }
 
 export interface BuildOutcome { ok: boolean; cancelled: boolean; errors: string[] }
@@ -92,6 +94,8 @@ export interface LanguageAdapter<P extends SourceProject = SourceProject> {
   /** Leave out for languages without a separate build step. Builds run one at a time. */
   build?(project: P, context: ProcessContext): Promise<BuildOutcome>;
   run(project: P, context: RunContext): Promise<RunOutcome>;
+  /** For tools that run several projects in one go: projects with the same key are run by a single call. */
+  runTogether?: { key(project: P): string; run(items: { project: P; context: RunContext }[]): Promise<RunOutcome[]> };
   /** The VS Code extension that provides the debugger, if one is needed. */
   debugger?: { extension: string; name: string };
 }

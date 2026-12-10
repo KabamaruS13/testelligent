@@ -10,7 +10,7 @@ import { linkify, stackLocations } from '../../src/links';
 import { methodOf } from '../../src/results';
 import { classifyProject, findProjectFiles, projectSourceFiles, readTestProject } from '../../src/dotnet/projects';
 import { parseDuration, parseTrx } from '../../src/dotnet/trx';
-import { parseXml } from '../../src/dotnet/xml';
+import { parseXml } from '../../src/languages/xml';
 
 const samples = path.resolve(__dirname, '../../../test/fixtures/Samples');
 

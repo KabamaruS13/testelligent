@@ -126,7 +126,7 @@ function group(kind: NodeKind, id: string, ref: string, label: string, children:
 
 /** Class nodes for a list of tests, nesting inner classes under their outer class. */
 function classNodes(tests: TestInfo[], model: TestModel, prefix: string, qualify: boolean): ViewNode[] {
-  interface Draft { className: string; project: string; label: string; tests: ViewNode[]; inner: Map<string, Draft> }
+  interface Draft { className: string; project: string; label: string; tests: ViewNode[]; inner: Map<string, Draft>; gherkin?: boolean }
   const roots = new Map<string, Draft>();
   const loose: ViewNode[] = [];
   for (const t of tests) {
@@ -150,12 +150,13 @@ function classNodes(tests: TestInfo[], model: TestModel, prefix: string, qualify
       draft = d;
       level = d.inner;
     });
+    if (t.bdd) draft!.gherkin = true;
     draft!.tests.push(testNode(t, model, prefix, t.title ?? t.method));
   }
   const build = (d: Draft): ViewNode => {
     const ref = refToString({ kind: 'class', project: d.project, className: d.className });
     const node = group('class', prefix + ref, ref, d.label, [...d.tests, ...[...d.inner.values()].map(build)]);
-    if (model.classLocation(d.project, d.className)?.title !== undefined) node.gherkin = true;
+    if (d.gherkin) node.gherkin = true;
     return node;
   };
   return [...roots.values()].map(build).concat(loose);

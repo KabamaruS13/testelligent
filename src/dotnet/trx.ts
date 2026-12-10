@@ -1,5 +1,5 @@
 import { methodOf, type Outcome, type TestResult } from '../results';
-import { at, child, children, parseXml, type XmlElement } from './xml';
+import { at, child, children, parseXml, type XmlElement } from '../languages/xml';
 
 export interface TrxRun {
   results: TestResult[];

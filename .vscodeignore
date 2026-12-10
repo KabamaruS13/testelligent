@@ -11,3 +11,4 @@ test/**
 **/*.map
 **/*.vsix
 docs/**
+java-reporter/**

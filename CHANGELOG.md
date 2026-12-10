@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Java and Kotlin, with Gradle and Maven: JUnit 4 and later, TestNG, kotlin.test and Kotest, with one result per set of parameters. Modules of one build run together.
+- Gherkin in Java and Kotlin: Cucumber-JVM scenarios.
 - Python: pytest and unittest tests, with marks as categories, and one result per parameter set or subtest.
 - Gherkin in Python: behave and pytest-bdd scenarios, listed by title under their feature.
 - JavaScript and TypeScript: Jest, Vitest, Mocha and Playwright Test, with one result per row of `each` tests and per browser project.

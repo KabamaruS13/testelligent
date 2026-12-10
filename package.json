@@ -1,7 +1,7 @@
 {
   "name": "testelligent-test-manager",
   "displayName": "Testelligent: Test Manager",
-  "description": "A Unit Tests window for .NET, Python, JavaScript and TypeScript in the style of JetBrains Rider: test tree, sessions, run, debug, output and environment variables.",
+  "description": "A Unit Tests window for .NET, Java, Kotlin, Python, JavaScript and TypeScript in the style of JetBrains Rider: test tree, sessions, run, debug, output and environment variables.",
   "version": "0.1.1",
   "publisher": "KabamaruS13",
   "license": "MIT",
@@ -48,7 +48,14 @@
     "vitest",
     "mocha",
     "playwright",
-    "cucumber"
+    "cucumber",
+    "java",
+    "kotlin",
+    "junit",
+    "testng",
+    "kotest",
+    "gradle",
+    "maven"
   ],
   "activationEvents": [
     "workspaceContains:**/*.csproj",
@@ -60,7 +67,10 @@
     "workspaceContains:**/*.{test,spec}.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
     "workspaceContains:**/__tests__/**",
     "workspaceContains:**/.mocharc.*",
-    "workspaceContains:**/*.feature"
+    "workspaceContains:**/*.feature",
+    "workspaceContains:**/build.gradle",
+    "workspaceContains:**/build.gradle.kts",
+    "workspaceContains:**/pom.xml"
   ],
   "main": "./dist/extension.js",
   "capabilities": {
@@ -166,22 +176,22 @@
         },
         {
           "command": "testelligent.runContext",
-          "when": "editorLangId =~ /^(csharp|python|javascript|javascriptreact|typescript|typescriptreact)$/ || resourceExtname == .feature"
+          "when": "editorLangId =~ /^(csharp|java|kotlin|python|javascript|javascriptreact|typescript|typescriptreact)$/ || resourceExtname =~ /^\\.(feature|kt)$/"
         },
         {
           "command": "testelligent.debugContext",
-          "when": "editorLangId =~ /^(csharp|python|javascript|javascriptreact|typescript|typescriptreact)$/ || resourceExtname == .feature"
+          "when": "editorLangId =~ /^(csharp|java|kotlin|python|javascript|javascriptreact|typescript|typescriptreact)$/ || resourceExtname =~ /^\\.(feature|kt)$/"
         }
       ],
       "editor/context": [
         {
           "command": "testelligent.runContext",
-          "when": "editorLangId =~ /^(csharp|python|javascript|javascriptreact|typescript|typescriptreact)$/ || resourceExtname == .feature",
+          "when": "editorLangId =~ /^(csharp|java|kotlin|python|javascript|javascriptreact|typescript|typescriptreact)$/ || resourceExtname =~ /^\\.(feature|kt)$/",
           "group": "testelligent@1"
         },
         {
           "command": "testelligent.debugContext",
-          "when": "editorLangId =~ /^(csharp|python|javascript|javascriptreact|typescript|typescriptreact)$/ || resourceExtname == .feature",
+          "when": "editorLangId =~ /^(csharp|java|kotlin|python|javascript|javascriptreact|typescript|typescriptreact)$/ || resourceExtname =~ /^\\.(feature|kt)$/",
           "group": "testelligent@2"
         }
       ],
@@ -267,6 +277,7 @@
             "type": "string",
             "enum": [
               "dotnet",
+              "java",
               "python",
               "javascript"
             ]
@@ -349,6 +360,37 @@
           },
           "additionalProperties": false,
           "markdownDescription": "Extra arguments for each framework, for example `{ \"jest\": [\"--config\", \"jest.unit.js\"], \"playwright\": [\"--project\", \"chromium\"] }`."
+        },
+        "testelligent.java.home": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The JDK that runs Gradle and Maven, as `JAVA_HOME`. Empty uses the one from your environment."
+        },
+        "testelligent.java.gradleCommand": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The Gradle command. Empty uses the project's `gradlew`, or `gradle` from your PATH."
+        },
+        "testelligent.java.mavenCommand": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The Maven command. Empty uses the project's `mvnw`, or `mvn` from your PATH."
+        },
+        "testelligent.java.gradleArguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Extra arguments for Gradle, for example `[\"--offline\"]`."
+        },
+        "testelligent.java.mavenArguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Extra arguments for Maven, for example `[\"-o\", \"-Pfast\"]`."
         }
       }
     }
@@ -358,10 +400,11 @@
     "watch": "node esbuild.js --watch",
     "check": "tsc -p .",
     "test": "npm run check && node esbuild.js --tests && node --test \"out/test/unit/*.js\"",
-    "test:vscode": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet python javascript",
+    "test:vscode": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet python javascript java",
     "vscode:prepublish": "npm run check && node esbuild.js --production",
     "package": "vsce package --no-dependencies",
-    "test:debug": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet-debug python-debug javascript-debug"
+    "test:debug": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet-debug python-debug javascript-debug",
+    "build:java": "node java-reporter/build.js"
   },
   "devDependencies": {
     "@babel/parser": "^8.1.6",

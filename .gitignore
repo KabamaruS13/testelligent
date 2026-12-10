@@ -13,3 +13,9 @@ media/codicon.ttf
 __pycache__/
 .pytest_cache/
 test-results/
+java-reporter/lib/
+java-reporter/classes/
+.gradle/
+build/
+target/
+.kotlin/

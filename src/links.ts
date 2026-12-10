@@ -23,6 +23,8 @@ const patterns = [
   // JavaScript: `at f (/p/my dir/x.ts:3:5)`, `at file:///p/x.mjs:3:5`
   /(?<![^\s("'])(?<link>(?<file>(?:file:\/\/|[A-Za-z]:[\\/]|\/)[^():*?"<>|\n]+?\.[cm]?[jt]sx?):(?<line>\d+):\d+)/g,
   /(?<link>(?<file>[^\s:"'()<>]+\.[cm]?[jt]sx?):(?<line>\d+):\d+)/g,
+  // Java and Kotlin, with the full path put in by the adapter; and compilers: `/p/A.java:[12,5]`, `file:///p/A.kt:12:5`, `/p/A.java:12: error`
+  /(?<![^\s("'])(?<link>(?<file>(?:file:\/\/|[A-Za-z]:[\\/]|\/)[^()*?"<>|\n:]+?\.(?:java|kts?)):\[?(?<line>\d+)(?:[:,]\d+\]?)?)/g,
   // pytest and behave: `tests/test_a.py:13: AssertionError`, `features/a.feature:15`
   /(?<link>(?<file>(?:[A-Za-z]:[\\/])?[^\s:"'()<>]+\.(?:py|feature)):(?<line>\d+))(?!\d)/g,
 ];
