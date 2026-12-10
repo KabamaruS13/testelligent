@@ -1,6 +1,6 @@
 # Testelligent: Test Manager
 
-A Unit Tests window for .NET and Python in VS Code, in the style of JetBrains Rider. It finds your tests, runs and debugs them, and shows the results in a tree with the output of each test beside it.
+A Unit Tests window for .NET, Python, JavaScript and TypeScript in VS Code, in the style of JetBrains Rider. It finds your tests, runs and debugs them, and shows the results in a tree with the output of each test beside it.
 
 ![The Unit Tests panel with a failed test, its output and environment variables](docs/screenshot.png)
 
@@ -8,6 +8,7 @@ A Unit Tests window for .NET and Python in VS Code, in the style of JetBrains Ri
 | --- | --- | --- |
 | .NET (C#) | xUnit, NUnit, MSTest | Reqnroll |
 | Python | pytest, unittest | behave, pytest-bdd |
+| JavaScript, TypeScript | Jest, Vitest, Mocha, Playwright Test | Cucumber.js |
 
 ## Features
 
@@ -27,6 +28,8 @@ A Unit Tests window for .NET and Python in VS Code, in the style of JetBrains Ri
 
 ![Python tests from pytest and behave in one tree](docs/python.png)
 
+![Jest, Vitest, Mocha, Playwright and Cucumber.js tests in one tree](docs/javascript.png)
+
 ## Requirements
 
 For .NET:
@@ -39,9 +42,14 @@ For Python:
 - Python 3.9 or later with the test tool your project uses (pytest, behave or pytest-bdd; unittest is built in). Testelligent picks the project's virtual environment (`.venv`, `venv` or `env`), then the interpreter chosen in Microsoft's Python extension, then `python3`.
 - To **debug** tests, Microsoft's [Python Debugger](https://marketplace.visualstudio.com/items?itemName=ms-python.debugpy) extension.
 
+For JavaScript and TypeScript:
+
+- Node.js, and the framework installed in the project (`npm install` or similar). Tested with Jest 27 to 30, Vitest 1 to 5, Mocha 10 to 12, Playwright Test 1.66 and Cucumber.js 9 and 13.
+- Debugging needs nothing extra: it uses VS Code's own JavaScript debugger.
+
 ## Using it
 
-Open a folder with test projects. For .NET, Testelligent looks for `.csproj` files that reference xUnit, NUnit, MSTest, Reqnroll or `Microsoft.NET.Test.Sdk`. For Python, it looks for test files, grouped by the closest folder with a `pyproject.toml`, `pytest.ini`, `setup.cfg`, `setup.py` or `tox.ini`, and for features with behave steps. Open the **Unit Tests** tab in the bottom panel (or run **Testelligent: Show Unit Tests**).
+Open a folder with test projects. For .NET, Testelligent looks for `.csproj` files that reference xUnit, NUnit, MSTest, Reqnroll or `Microsoft.NET.Test.Sdk`. For Python, it looks for test files, grouped by the closest folder with a `pyproject.toml`, `pytest.ini`, `setup.cfg`, `setup.py` or `tox.ini`, and for features with behave steps. For JavaScript and TypeScript, it looks for packages (`package.json`) that depend on one of the frameworks or have its config file; packages in a monorepo can share the one at the root. Open the **Unit Tests** tab in the bottom panel (or run **Testelligent: Show Unit Tests**).
 
 In the tree:
 
@@ -67,7 +75,9 @@ Double-click a session tab to rename it.
 | `testelligent.python.framework` | `auto` | `auto`, `pytest` or `unittest`. `auto` uses pytest when a project mentions or configures it. |
 | `testelligent.python.pytestArguments` | `[]` | Extra arguments for pytest, such as `["-n", "auto"]`. |
 | `testelligent.python.behaveArguments` | `[]` | Extra arguments for behave, such as `["--tags", "not @slow"]`. |
-| `testelligent.disabledLanguages` | `[]` | Languages to leave alone: `dotnet`, `python`. |
+| `testelligent.javascript.nodePath` | empty | The `node` that runs the tests. Empty uses the one on your PATH. |
+| `testelligent.javascript.extraArguments` | `{}` | Extra arguments per framework, such as `{ "jest": ["--config", "jest.unit.js"], "playwright": ["--project", "chromium"] }`. |
+| `testelligent.disabledLanguages` | `[]` | Languages to leave alone: `dotnet`, `python`, `javascript`. |
 | `testelligent.revealOnRun` | `true` | Show the Unit Tests panel when tests start. |
 | `testelligent.testingIntegration` | `true` | Also show tests in VS Code's Testing view and run icons in the editor. Turn this off if C# Dev Kit already shows them. |
 
@@ -76,6 +86,8 @@ Double-click a session tab to rename it.
 - Testelligent reads tests from source, so it needs no build to list them. Tests it cannot see in source, such as tests inherited from an abstract base class, appear after the first run.
 - For .NET, only C# test projects are listed. F# and Visual Basic tests are not.
 - For Python, tests are found by pytest's default names (`test*` functions, `Test*` classes). `python_files` and `testpaths` are followed; custom `python_functions` and `python_classes` are not, so such tests appear after the first run.
+- For JavaScript and TypeScript, tests made inside helper functions and tests with computed names get their final names after the first run. Test file patterns are read from the config when they are written out there; patterns built in code fall back to the framework's defaults. Yarn Plug'n'Play, which has no `node_modules`, is not supported yet.
+- Playwright tests that run in several browsers show one result per browser.
 - Reqnroll support was tested with Reqnroll 3.3 on xUnit, NUnit and MSTest. Feature files must use English Gherkin keywords; files with another `# language:` are skipped. SpecFlow projects are recognised and use the same naming, but have not been tested.
 - In NUnit projects, running one Scenario Outline also runs any other scenario in the same feature whose name starts with the same words, because of a limit in NUnit's test filter.
 - Projects set up to run with the new Microsoft.Testing.Platform mode of `dotnet test` are not supported yet. The usual VSTest setup is.
@@ -84,4 +96,4 @@ Double-click a session tab to rename it.
 
 ## License
 
-MIT. The panel's icons are [Codicons](https://github.com/microsoft/vscode-codicons) by Microsoft, under CC BY 4.0.
+MIT. The panel's icons are [Codicons](https://github.com/microsoft/vscode-codicons) by Microsoft, under CC BY 4.0. Other bundled software is listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

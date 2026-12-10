@@ -146,7 +146,7 @@ export class TestingBridge implements vscode.Disposable, RunListener {
 function message(r: CaseResult, t: TestInfo, dir?: string): vscode.TestMessage {
   const text = [r.message ?? 'Failed', r.stackTrace].filter(Boolean).join('\n\n');
   const expected = /^\s*Expected:\s*(.*)$/m.exec(r.message ?? '')?.[1];
-  const actual = /^\s*(?:Actual|But was):\s*(.*)$/m.exec(r.message ?? '')?.[1];
+  const actual = /^\s*(?:Actual|But was|Received):\s*(.*)$/m.exec(r.message ?? '')?.[1];
   const m = expected !== undefined && actual !== undefined ? vscode.TestMessage.diff(text, expected, actual) : new vscode.TestMessage(text);
   if (t.bdd && t.file) { // a scenario fails at its line (or its example row) in the feature file
     m.location = new vscode.Location(vscode.Uri.file(t.file), new vscode.Position(caseLine(r.name, t) ?? 0, 0));

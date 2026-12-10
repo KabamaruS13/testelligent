@@ -18,8 +18,8 @@ export class Discovery implements vscode.Disposable {
   readonly ready: Promise<void>;
 
   constructor(private readonly model: TestModel, private readonly log: vscode.OutputChannel, private readonly adapters: readonly LanguageAdapter[], private readonly settings: Settings) {
-    for (const a of adapters) {
-      const watcher = vscode.workspace.createFileSystemWatcher(a.watch);
+    for (const a of adapters) for (const glob of a.watch) {
+      const watcher = vscode.workspace.createFileSystemWatcher(glob);
       const on = (comesOrGoes: boolean) => (uri: vscode.Uri) => this.queue(a, uri, comesOrGoes);
       this.disposables.push(watcher, watcher.onDidChange(on(false)), watcher.onDidCreate(on(true)), watcher.onDidDelete(on(true)));
     }
@@ -89,7 +89,7 @@ export class Discovery implements vscode.Disposable {
     const file = uri.fsPath;
     // A test file outside every known project may be the first of a new one.
     const known = this.found.some(f => f.adapter === adapter && projectsAbove(file, f.projects).length);
-    if (adapter.isProjectFile(file) || comesOrGoes && !known) this.pendingFull = true;
+    if (adapter.isProjectFile(file) || comesOrGoes && (adapter.filesDecideProjects || !known)) this.pendingFull = true;
     else this.pendingFiles.add(file);
     this.schedule();
   }

@@ -1,7 +1,7 @@
 {
   "name": "testelligent-test-manager",
   "displayName": "Testelligent: Test Manager",
-  "description": "A Unit Tests window for .NET and Python in the style of JetBrains Rider: test tree, sessions, run, debug, output and environment variables. xUnit, NUnit, MSTest, Reqnroll, pytest, unittest, behave and pytest-bdd.",
+  "description": "A Unit Tests window for .NET, Python, JavaScript and TypeScript in the style of JetBrains Rider: test tree, sessions, run, debug, output and environment variables.",
   "version": "0.1.1",
   "publisher": "KabamaruS13",
   "license": "MIT",
@@ -41,7 +41,14 @@
     "pytest",
     "unittest",
     "behave",
-    "pytest-bdd"
+    "pytest-bdd",
+    "javascript",
+    "typescript",
+    "jest",
+    "vitest",
+    "mocha",
+    "playwright",
+    "cucumber"
   ],
   "activationEvents": [
     "workspaceContains:**/*.csproj",
@@ -49,7 +56,11 @@
     "workspaceContains:**/pytest.ini",
     "workspaceContains:**/test_*.py",
     "workspaceContains:**/*_test.py",
-    "workspaceContains:**/steps/*.py"
+    "workspaceContains:**/steps/*.py",
+    "workspaceContains:**/*.{test,spec}.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+    "workspaceContains:**/__tests__/**",
+    "workspaceContains:**/.mocharc.*",
+    "workspaceContains:**/*.feature"
   ],
   "main": "./dist/extension.js",
   "capabilities": {
@@ -155,22 +166,22 @@
         },
         {
           "command": "testelligent.runContext",
-          "when": "editorLangId == csharp || editorLangId == python || resourceExtname == .feature"
+          "when": "editorLangId =~ /^(csharp|python|javascript|javascriptreact|typescript|typescriptreact)$/ || resourceExtname == .feature"
         },
         {
           "command": "testelligent.debugContext",
-          "when": "editorLangId == csharp || editorLangId == python || resourceExtname == .feature"
+          "when": "editorLangId =~ /^(csharp|python|javascript|javascriptreact|typescript|typescriptreact)$/ || resourceExtname == .feature"
         }
       ],
       "editor/context": [
         {
           "command": "testelligent.runContext",
-          "when": "editorLangId == csharp || editorLangId == python || resourceExtname == .feature",
+          "when": "editorLangId =~ /^(csharp|python|javascript|javascriptreact|typescript|typescriptreact)$/ || resourceExtname == .feature",
           "group": "testelligent@1"
         },
         {
           "command": "testelligent.debugContext",
-          "when": "editorLangId == csharp || editorLangId == python || resourceExtname == .feature",
+          "when": "editorLangId =~ /^(csharp|python|javascript|javascriptreact|typescript|typescriptreact)$/ || resourceExtname == .feature",
           "group": "testelligent@2"
         }
       ],
@@ -256,7 +267,8 @@
             "type": "string",
             "enum": [
               "dotnet",
-              "python"
+              "python",
+              "javascript"
             ]
           },
           "uniqueItems": true,
@@ -294,6 +306,49 @@
           },
           "default": [],
           "markdownDescription": "Extra arguments for behave, for example `[\"--tags\", \"not @slow\"]`."
+        },
+        "testelligent.javascript.nodePath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The `node` that runs JavaScript and TypeScript tests. Empty uses `node` from your PATH."
+        },
+        "testelligent.javascript.extraArguments": {
+          "type": "object",
+          "default": {},
+          "properties": {
+            "jest": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "vitest": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "mocha": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "playwright": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "cucumber": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "markdownDescription": "Extra arguments for each framework, for example `{ \"jest\": [\"--config\", \"jest.unit.js\"], \"playwright\": [\"--project\", \"chromium\"] }`."
         }
       }
     }
@@ -303,12 +358,13 @@
     "watch": "node esbuild.js --watch",
     "check": "tsc -p .",
     "test": "npm run check && node esbuild.js --tests && node --test \"out/test/unit/*.js\"",
-    "test:vscode": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet python",
+    "test:vscode": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet python javascript",
     "vscode:prepublish": "npm run check && node esbuild.js --production",
     "package": "vsce package --no-dependencies",
-    "test:debug": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet-debug python-debug"
+    "test:debug": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet-debug python-debug javascript-debug"
   },
   "devDependencies": {
+    "@babel/parser": "^8.1.6",
     "@types/node": "^20.19.43",
     "@types/vscode": "^1.95.0",
     "@vscode/codicons": "^0.0.46-24",

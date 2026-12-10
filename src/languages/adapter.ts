@@ -76,12 +76,14 @@ export interface LanguageAdapter<P extends SourceProject = SourceProject> {
   id: string;
   /** Shown to the user: ".NET", "Python". */
   label: string;
-  /** Glob for files whose changes matter, such as `**\/*.{cs,csproj,feature}`. */
-  watch: string;
+  /** Globs for files whose changes matter, such as `**\/*.{cs,csproj,feature}`. VS Code does not take braces inside braces. */
+  watch: readonly string[];
   /** Files that define projects; a change rescans everything. */
   isProjectFile(file: string): boolean;
   /** Files that can hold tests; saving one marks its results as outdated. */
   isSourceFile(file: string): boolean;
+  /** A new or deleted source file can change which project has it, so projects must be looked for again. */
+  filesDecideProjects?: boolean;
   /** Folder names that never hold the user's own tests, such as build output. */
   skippedDirs: ReadonlySet<string>;
   /** Finds the language's projects under a workspace folder. */

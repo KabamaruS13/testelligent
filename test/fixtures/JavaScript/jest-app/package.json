@@ -1,0 +1,8 @@
+{
+  "name": "jest-app",
+  "private": true,
+  "version": "0.0.0",
+  "devDependencies": {
+    "jest": "^30.5.2"
+  }
+}

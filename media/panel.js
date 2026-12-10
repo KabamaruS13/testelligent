@@ -426,7 +426,7 @@
   // ---------- empty states ----------
   function renderEmpty() {
     let text = '';
-    if (state.noProjects) text = 'No test projects found. Testelligent looks for .NET projects that reference xUnit, NUnit, MSTest or Reqnroll, and for Python tests written for pytest, unittest or behave.';
+    if (state.noProjects) text = 'No test projects found. Testelligent looks for .NET projects (xUnit, NUnit, MSTest, Reqnroll), Python tests (pytest, unittest, behave), and npm packages that use Jest, Vitest, Mocha, Playwright Test or Cucumber.js.';
     else if (state.sessionEmpty) text = 'This session is empty. Run tests from the Explorer tab or the editor, or use "Append to Session" on tests in the Explorer.';
     else if (!state.tree.length) text = state.search ? `No tests match "${state.search}".` : 'No tests match the filter.';
     empty.textContent = text;
