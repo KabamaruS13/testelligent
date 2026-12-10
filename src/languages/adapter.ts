@@ -1,0 +1,87 @@
+/** What a language must provide. Adapters are plain TypeScript, so they can be tested without VS Code. */
+
+import type { ClassLocation, ProjectInfo, SourceTest, TestInfo } from '../model';
+import type { LiveResult, TestResult } from '../results';
+
+/** Part of a project to run. */
+export type Selector =
+  | { kind: 'namespace'; namespace: string }
+  | { kind: 'class'; className: string }
+  | { kind: 'test'; className: string; method: string; parameterized?: boolean };
+
+/** A project found on disk. Adapters extend it with what they need to run it. */
+export interface SourceProject extends ProjectInfo {
+  dir: string;
+}
+
+export interface ScanOutput {
+  tests: SourceTest[];
+  classes: ({ className: string } & ClassLocation)[];
+  /** Things worth telling the user, e.g. files that could not be read. */
+  notes: string[];
+}
+
+export interface ScanContext {
+  /** Folders of all projects of this language, so a project can leave out nested ones. */
+  projectDirs: readonly string[];
+  /** Reads a file, preferring unsaved editor contents. Throws if it cannot. */
+  read(file: string): string;
+}
+
+/** Reads `testelligent.<key>` from the settings. */
+export type Settings = <T>(key: string, fallback: T) => T;
+
+export interface DebugHandle {
+  started: boolean;
+  /** Resolves when the debug session ends. */
+  ended: Promise<void>;
+}
+
+export interface ProcessContext {
+  env: Record<string, string>;
+  settings: Settings;
+  signal: AbortSignal;
+  onOutput(line: string): void;
+}
+
+export interface RunContext extends ProcessContext {
+  /** The tests to run. */
+  tests: readonly TestInfo[];
+  /** The same as compact selectors, or undefined to run the whole project. */
+  selectors: Selector[] | undefined;
+  /** An empty folder for result files. */
+  resultsDir: string;
+  debug: boolean;
+  onLive(result: LiveResult): void;
+  /** Starts a VS Code debug session with a launch configuration (without its name). */
+  startDebugging(configuration: { type: string; request: 'launch' | 'attach'; [key: string]: unknown }): Promise<DebugHandle>;
+}
+
+export interface RunOutcome {
+  cancelled: boolean;
+  results: TestResult[];
+  /** Messages about the run as a whole. */
+  messages: string[];
+}
+
+export interface BuildOutcome { ok: boolean; cancelled: boolean; errors: string[] }
+
+export interface LanguageAdapter<P extends SourceProject = SourceProject> {
+  id: string;
+  /** Shown to the user: ".NET", "Python". */
+  label: string;
+  /** Glob for files whose changes matter, such as `**\/*.{cs,csproj,feature}`. */
+  watch: string;
+  /** Files that define projects; a change rescans everything. */
+  isProjectFile(file: string): boolean;
+  /** Files that can hold tests; saving one marks its results as outdated. */
+  isSourceFile(file: string): boolean;
+  /** Finds the language's projects under a workspace folder. */
+  findProjects(root: string): { projects: P[]; projectDirs: string[] };
+  scan(project: P, context: ScanContext): ScanOutput;
+  /** Leave out for languages without a separate build step. Builds run one at a time. */
+  build?(project: P, context: ProcessContext): Promise<BuildOutcome>;
+  run(project: P, context: RunContext): Promise<RunOutcome>;
+  /** The VS Code extension that provides the debugger, if one is needed. */
+  debugger?: { extension: string; name: string };
+}

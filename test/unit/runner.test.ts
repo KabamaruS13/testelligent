@@ -9,7 +9,7 @@ import { runProject, buildProject, testArgs } from '../../src/dotnet/runner';
 import { featureTests, parseFeature } from '../../src/bdd/gherkin';
 import { scanCSharp } from '../../src/dotnet/csharp';
 import { TestModel, caseLabel } from '../../src/model';
-import type { LiveResult } from '../../src/dotnet/output';
+import type { LiveResult } from '../../src/results';
 
 /** Runs the real sample projects with `dotnet test`. Set TESTELLIGENT_SKIP_DOTNET=1 to skip. */
 const samples = path.resolve(__dirname, '../../../test/fixtures/Samples');
@@ -124,7 +124,7 @@ for (const project of ['ReqnrollXUnit', 'ReqnrollNUnit', 'ReqnrollMSTest']) {
         features.map(x => ({ className: x.f.className, file: x.file, line: x.f.line, column: x.f.column, title: x.f.title })));
       const live: string[] = [];
       const r = await runProject({ dotnet, project: proj, env: { TESTELLIGENT_SAMPLE: 'on' }, resultsDir: dir, build: false, debug: false,
-        onLive: l => { const t = m.matchLive(l.name, m.allTests()); if (t) live.push(t.method); } });
+        onLive: l => { const t = m.matchLive(l.name!, m.allTests()); if (t) live.push(t.method); } });
       m.applyResults(proj, r.trx.results, m.allTests());
       assert.ok(m.allTests().every(t => !t.fromResults), 'no result is left unmatched');
       const state = (method: string) => m.state(m.allTests().find(t => t.method === method)!.id);

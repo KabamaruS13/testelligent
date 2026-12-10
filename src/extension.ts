@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { Discovery } from './discovery';
+import { adapters } from './languages';
 import { parseRef, refToString, TestModel, type Ref, type TestState } from './model';
 import { UnitTestsPanel } from './panel';
 import { Runs } from './runs';
@@ -17,7 +18,7 @@ export function describeRefs(refs: readonly Ref[], model: TestModel): string {
       case 'project': return model.projects.get(r.project)?.name ?? 'Project';
       case 'namespace': return r.namespace;
       case 'class': return model.classLocation(r.project, r.className)?.title ?? r.className.slice(r.className.lastIndexOf('.') + 1).replace(/\+/g, '.');
-      case 'test': case 'case': { const t = model.test(r.id); return t ? t.title ?? `${t.classPath.at(-1)}.${t.method}` : 'Test'; }
+      case 'test': case 'case': { const t = model.test(r.id); return t ? t.title ?? (t.classPath.length ? `${t.classPath.at(-1)}.${t.method}` : t.method) : 'Test'; }
       case 'category': return r.category || 'No Category';
     }
   };
@@ -46,8 +47,8 @@ export function activate(context: vscode.ExtensionContext) {
   const model = new TestModel();
   model.load(context.workspaceState.get<Record<string, TestState>>(resultsKey));
   const sessions = new Sessions(context.workspaceState.get<Partial<SessionsData>>(sessionsKey));
-  const runs = new Runs(model, log);
-  const discovery = new Discovery(model, log);
+  const discovery = new Discovery(model, log, adapters);
+  const runs = new Runs(model, log, discovery);
 
   let saveTimer: NodeJS.Timeout | undefined;
   const saveResults = () => {

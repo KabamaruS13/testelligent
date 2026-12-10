@@ -4,9 +4,12 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { buildFilter, escapeFilterValue } from '../../src/dotnet/filter';
-import { isBuildError, linkify, parseDebugProcessId, parseLiveLine, stackLocations } from '../../src/dotnet/output';
-import { classifyProject, findProjectFiles, owningProject, projectSourceFiles, readTestProject } from '../../src/dotnet/projects';
-import { methodOf, parseDuration, parseTrx } from '../../src/dotnet/trx';
+import { isBuildError, parseDebugProcessId, parseLiveLine } from '../../src/dotnet/console';
+import { owningProjects } from '../../src/languages/files';
+import { linkify, stackLocations } from '../../src/links';
+import { methodOf } from '../../src/results';
+import { classifyProject, findProjectFiles, projectSourceFiles, readTestProject } from '../../src/dotnet/projects';
+import { parseDuration, parseTrx } from '../../src/dotnet/trx';
 import { parseXml } from '../../src/dotnet/xml';
 
 const samples = path.resolve(__dirname, '../../../test/fixtures/Samples');
@@ -40,9 +43,9 @@ test('a project owns the C# files under it, except those of nested projects and 
     assert.deepEqual(projectSourceFiles(dirs[0], dirs).map(f => path.relative(dir, f)), ['A/One.cs', 'A/Sub/Two.cs']);
     assert.deepEqual(projectSourceFiles(dirs[1], dirs).map(f => path.relative(dir, f)), ['A/Inner/Three.cs']);
     const projects = dirs.map(d => ({ dir: d }));
-    assert.equal(owningProject(path.join(dir, 'A/Inner/Three.cs'), projects), projects[1]);
-    assert.equal(owningProject(path.join(dir, 'A/One.cs'), projects), projects[0]);
-    assert.equal(owningProject(path.join(dir, 'B/x.cs'), projects), undefined);
+    assert.deepEqual(owningProjects(path.join(dir, 'A/Inner/Three.cs'), [...projects, { dir: dirs[1] }]), [projects[1], projects[1]]);
+    assert.deepEqual(owningProjects(path.join(dir, 'A/One.cs'), projects), [projects[0]]);
+    assert.deepEqual(owningProjects(path.join(dir, 'B/x.cs'), projects), []);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

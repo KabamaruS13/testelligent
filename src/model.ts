@@ -1,11 +1,30 @@
 /** Tests, their last results and what is running. Plain TypeScript, no VS Code. */
 
 import { exampleFor, exampleLabel, type ExampleRow } from './bdd/gherkin';
-import type { SourceTest, Framework } from './dotnet/csharp';
-import type { Selector } from './dotnet/filter';
-import { methodOf, type Outcome, type TrxResult } from './dotnet/trx';
+import type { Selector } from './languages/adapter';
+import { methodOf, type Outcome, type TestResult } from './results';
 
 export type Status = 'none' | 'queued' | 'running' | 'passed' | 'failed' | 'skipped' | 'inconclusive';
+
+/** A test as read from source. */
+export interface SourceTest {
+  /** Namespace or package; in languages without them, the file's path within the project. May be ''. */
+  namespace: string;
+  /** Class names, or titles of nested groups, from outermost to innermost. Empty for tests outside any class. */
+  classPath: string[];
+  /** The two above joined, see classNameOf. */
+  className: string;
+  method: string;
+  file: string;
+  /** Zero-based. */
+  line: number;
+  column: number;
+  categories: string[];
+  /** One test, many results: theories, test cases, data rows. */
+  parameterized: boolean;
+  title?: string;
+  bdd?: { header: string[]; examples: ExampleRow[] };
+}
 
 export interface TestInfo {
   /** `<project path>|<Ns.Class>.<Method>` */
@@ -67,13 +86,27 @@ export interface TestState {
 }
 
 export interface ProjectInfo {
+  /** Identifies the project; usually its project file. */
   path: string;
   name: string;
-  framework?: Framework;
-  bdd?: 'reqnroll' | 'specflow';
+  /** The adapter that runs it, e.g. `dotnet`. */
+  language?: string;
+  framework?: string;
+  /** The Gherkin tool the project uses, if any. */
+  bdd?: string;
+  /** The file to open for the project, when `path` is not one. */
+  file?: string;
+  /** Namespaces are files in this project, as in Python and JavaScript. */
+  fileNamespaces?: boolean;
 }
 
 export interface ClassLocation { file: string; line: number; column: number; /** Shown instead of the class name, e.g. a feature's title. */ title?: string }
+
+/** `Ns.Outer+Inner`; just the namespace for tests outside any class. */
+export function classNameOf(namespace: string, classPath: readonly string[]): string {
+  if (!classPath.length) return namespace;
+  return (namespace ? namespace + '.' : '') + classPath.join('+');
+}
 
 export const testId = (project: string, className: string, method: string) => `${project}|${className}.${method}`;
 
@@ -175,7 +208,7 @@ export class TestModel {
   }
 
   /** Replaces the tests found in a project's source. Tests known only from results are kept. */
-  setProject(project: ProjectInfo, sourceTests: (SourceTest & { file: string; title?: string; bdd?: TestInfo['bdd'] })[], classes: ({ className: string } & ClassLocation)[] = []): void {
+  setProject(project: ProjectInfo, sourceTests: SourceTest[], classes: ({ className: string } & ClassLocation)[] = []): void {
     this.projects.set(project.path, project);
     for (const key of [...this.classLocations.keys()]) if (key.startsWith(project.path + '|')) this.classLocations.delete(key);
     for (const c of classes) {
@@ -273,7 +306,7 @@ export class TestModel {
     return byMethod.length === 1 ? byMethod[0] : undefined;
   }
 
-  /** Outcomes printed while a run is still going; TRX results replace them. */
+  /** Outcomes printed while a run is still going; the final results replace them. */
   private readonly live = new Map<string, Outcome[]>();
 
   /** Records a result printed while the run is still going. */
@@ -291,15 +324,18 @@ export class TestModel {
    * Stores the results of a finished project run. Results for unknown tests add them to the tree.
    * Tests in `ran` without a result become inconclusive.
    */
-  applyResults(project: string, results: readonly TrxResult[], ran: readonly TestInfo[], now = Date.now()): void {
+  applyResults(project: string, results: readonly TestResult[], ran: readonly TestInfo[], now = Date.now()): void {
     const tests = this.testsByProject.get(project) ?? new Map<string, TestInfo>();
     this.testsByProject.set(project, tests);
     const grouped = new Map<string, CaseResult[]>();
     for (const r of results) {
       const id = testId(project, r.className, r.method);
       if (!tests.has(id)) {
-        const { namespace, classPath } = splitClassName(r.className);
-        tests.set(id, { id, project, namespace, classPath, className: r.className, method: r.method, categories: [], parameterized: false, fromResults: true });
+        const split = r.classPath ? { namespace: r.namespace ?? '', classPath: r.classPath } : splitClassName(r.className);
+        tests.set(id, {
+          id, project, ...split, className: r.className, method: r.method, categories: [], parameterized: false, fromResults: true,
+          ...(r.file ? { file: r.file, line: r.line } : {}),
+        });
       }
       const list = grouped.get(id) ?? [];
       list.push({ name: r.displayName, outcome: r.outcome, durationMs: r.durationMs, message: r.message, stackTrace: r.stackTrace, stdout: r.stdout, stderr: r.stderr });

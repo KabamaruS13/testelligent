@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
-import { stackLocations } from './dotnet/output';
-import { caseLine, parseRef, refToString, type CaseResult, type Ref, type TestInfo, type TestModel } from './model';
+import { stackLocations } from './links';
+import { caseLine, classNameOf, parseRef, refToString, type CaseResult, type Ref, type TestInfo, type TestModel } from './model';
 import type { RunListener, RunRequest, RunSink } from './runs';
 import { caseLabel } from './tree';
 
@@ -20,7 +20,7 @@ export class TestingBridge implements vscode.Disposable, RunListener {
   private readonly disposables: vscode.Disposable[] = [];
 
   constructor(private readonly model: TestModel, startRun: StartRun, refresh: () => Promise<void>) {
-    this.controller = vscode.tests.createTestController('testelligent', '.NET Tests (Testelligent)');
+    this.controller = vscode.tests.createTestController('testelligent', 'Testelligent');
     this.controller.refreshHandler = async () => { await refresh(); };
     const handler = (debug: boolean) => async (request: vscode.TestRunRequest, token: vscode.CancellationToken) => {
       const toRefs = (items: readonly vscode.TestItem[] | undefined) => (items ?? []).map(i => parseRef(i.id)).filter((r): r is Ref => !!r);
@@ -63,17 +63,18 @@ export class TestingBridge implements vscode.Disposable, RunListener {
     const add = (parent: vscode.TestItem, c: vscode.TestItem) => { const l = kids.get(parent) ?? []; if (!l.includes(c)) l.push(c); kids.set(parent, l); };
     const roots: vscode.TestItem[] = [];
     for (const project of [...this.model.projects.values()].sort((a, b) => a.name.localeCompare(b.name))) {
-      const p = item(refToString({ kind: 'project', project: project.path }), project.name, vscode.Uri.file(project.path));
+      const p = item(refToString({ kind: 'project', project: project.path }), project.name, vscode.Uri.file(project.file ?? project.path));
       roots.push(p);
       for (const t of this.model.projectTests(project.path)) {
         let parent = p;
         if (t.namespace) {
-          const n = item(refToString({ kind: 'namespace', project: t.project, namespace: t.namespace }), t.namespace);
+          const n = item(refToString({ kind: 'namespace', project: t.project, namespace: t.namespace }), t.namespace,
+            project.fileNamespaces && t.file ? vscode.Uri.file(t.file) : undefined);
           add(p, n);
           parent = n;
         }
         t.classPath.forEach((name, i) => {
-          const className = (t.namespace ? t.namespace + '.' : '') + t.classPath.slice(0, i + 1).join('+');
+          const className = classNameOf(t.namespace, t.classPath.slice(0, i + 1));
           const loc = this.model.classLocation(t.project, className);
           const c = item(refToString({ kind: 'class', project: t.project, className }), loc?.title ?? name,
             loc && vscode.Uri.file(loc.file), loc && new vscode.Range(loc.line, loc.column, loc.line, loc.column + name.length));

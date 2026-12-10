@@ -1,9 +1,6 @@
 /** Builds `dotnet test --filter` expressions. */
 
-export type Selector =
-  | { kind: 'namespace'; namespace: string }
-  | { kind: 'class'; className: string }
-  | { kind: 'test'; className: string; method: string; parameterized?: boolean };
+import type { Selector } from '../languages/adapter';
 
 /** Escapes the characters VSTest treats as filter syntax. */
 export function escapeFilterValue(value: string): string {
