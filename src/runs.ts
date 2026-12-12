@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { Discovery } from './discovery';
-import type { DebugHandle, Settings } from './languages/adapter';
+import type { DebugHandle, DebugOptions, RunContext, Settings } from './languages/adapter';
 import { testId, type Ref, type TestInfo, type TestModel } from './model';
 
 export interface RunRequest {
@@ -89,10 +89,10 @@ export class Runs implements vscode.Disposable {
   private async debuggersReady(tests: readonly TestInfo[]): Promise<boolean> {
     for (const project of new Set(tests.map(t => t.project))) {
       const adapter = this.discovery.project(project)?.adapter;
-      const needed = adapter?.debugger;
-      if (!needed || vscode.extensions.getExtension(needed.extension)) continue;
+      const needed = adapter?.debugger && [adapter.debugger, ...(adapter.debugger.needs ?? [])].find(d => !vscode.extensions.getExtension(d.extension));
+      if (!needed) continue;
       const show = `Show ${needed.name} Extension`;
-      const pick = await vscode.window.showErrorMessage(`Debugging ${adapter.label} tests needs the ${needed.name} extension (${needed.extension}), which provides the debugger.`, show);
+      const pick = await vscode.window.showErrorMessage(`Debugging ${adapter.label} tests needs the ${needed.name} extension (${needed.extension}), which ${needed.extension === adapter!.debugger!.extension ? 'provides the debugger' : `${adapter!.debugger!.name} relies on`}.`, show);
       if (pick) await vscode.commands.executeCommand('workbench.extensions.search', `@id:${needed.extension}`);
       return false;
     }
@@ -140,10 +140,18 @@ export class Runs implements vscode.Disposable {
         runnable.push(...projects);
       }
 
-      const queue = [...runnable];
+      // One entry per call: single projects, or those a tool runs in one go. Debugging takes one project at a time.
+      const groups = new Map<string, string[]>();
+      for (const project of runnable) {
+        const found = this.discovery.project(project);
+        const together = request.debug ? undefined : found?.adapter.runTogether?.key(found.project);
+        const key = together === undefined ? project : `${found!.adapter.id} ${together}`;
+        groups.set(key, [...(groups.get(key) ?? []), project]);
+      }
+      const queue = [...groups.values()];
       const worker = async () => {
-        for (let project = queue.shift(); project && !signal.aborted; project = queue.shift()) {
-          await this.runOne(project, byProject.get(project)!, request, signal, tmp, out, update);
+        for (let group = queue.shift(); group && !signal.aborted; group = queue.shift()) {
+          await this.runGroup(group.map(project => ({ path: project, tests: byProject.get(project)! })), request, signal, tmp, out, update);
         }
       };
       const workers = request.debug ? 1 : Math.min(Math.max(1, settings('parallelProjects', 4)), queue.length);
@@ -163,48 +171,69 @@ export class Runs implements vscode.Disposable {
     }
   }
 
-  private async runOne(project: string, tests: TestInfo[], request: RunRequest, signal: AbortSignal, tmp: string,
-    out: (line: string) => void, update: (t: TestInfo) => void): Promise<void> {
-    const found = this.discovery.project(project);
-    const name = this.model.projects.get(project)?.name ?? path.basename(project);
-    if (!found) { out(`${name} is no longer in the workspace.`); return; }
-    this.model.setStatus(tests.map(t => t.id), 'running');
-    tests.forEach(update);
-    out(`Testing ${name}…`);
-    const resultsDir = path.join(tmp, `${name.replace(/[^\w.-]/g, '_')}-${Math.random().toString(36).slice(2, 8)}`);
-    fs.mkdirSync(resultsDir, { recursive: true });
+  /** Runs projects of one language that go together, usually just one. */
+  private async runGroup(group: { path: string; tests: TestInfo[] }[], request: RunRequest, signal: AbortSignal, tmp: string, out: (line: string) => void, update: (t: TestInfo) => void): Promise<void> {
+    const items = group.flatMap(g => {
+      const found = this.discovery.project(g.path);
+      const name = this.model.projects.get(g.path)?.name ?? path.basename(g.path);
+      if (!found) { out(`${name} is no longer in the workspace.`); return []; }
+      return [{ ...g, ...found, name }];
+    });
+    if (!items.length) return;
+    const names = items.map(i => i.name).join(', ');
+    for (const i of items) { this.model.setStatus(i.tests.map(t => t.id), 'running'); i.tests.forEach(update); }
+    out(`Testing ${names}…`);
     const sessions: vscode.DebugSession[] = [];
     const listeners: vscode.Disposable[] = [];
-    try {
-      const r = await found.adapter.run(found.project, {
-        tests, selectors: this.model.selectors(project, tests), resultsDir, debug: request.debug, ...this.shared, env: request.env, signal,
+    const contexts = items.map((i): RunContext => {
+      const resultsDir = path.join(tmp, `${i.name.replace(/[^\w.-]/g, '_')}-${Math.random().toString(36).slice(2, 8)}`);
+      fs.mkdirSync(resultsDir, { recursive: true });
+      return {
+        tests: i.tests, selectors: this.model.selectors(i.path, i.tests), resultsDir, debug: request.debug, ...this.shared, env: request.env, signal,
         onOutput: line => this.log.appendLine(line),
         onLive: live => {
-          const t = live.test ? this.model.test(testId(project, live.test.className, live.test.method)) : live.name ? this.model.matchLive(live.name, tests) : undefined;
+          const t = live.test ? this.model.test(testId(i.path, live.test.className, live.test.method)) : live.name ? this.model.matchLive(live.name, i.tests) : undefined;
           if (t) { this.model.applyLive(t, live.outcome); update(t); }
         },
-        startDebugging: configuration => this.startDebugging(name, found.project.dir, configuration, sessions, listeners),
+        startDebugging: (configuration, options) => this.startDebugging(i.name, i.project.dir, configuration, options ?? {}, sessions, listeners),
+      };
+    });
+    const problems = new Map<string, string[]>();
+    const failed = (i: (typeof items)[number], problem: string) => {
+      problems.set(problem, [...(problems.get(problem) ?? []), i.name]);
+      this.model.restore(i.tests.map(t => t.id), problem);
+    };
+    try {
+      const { adapter } = items[0];
+      const outcomes = items.length > 1 ? await adapter.runTogether!.run(items.map((i, n) => ({ project: i.project, context: contexts[n] }))) : [await adapter.run(items[0].project, contexts[0])];
+      outcomes.forEach((r, n) => {
+        const i = items[n];
+        for (const m of r.messages) out(m);
+        if (r.cancelled) this.model.restore(i.tests.map(t => t.id));
+        else if (r.problem) failed(i, r.problem);
+        else {
+          this.model.applyResults(i.path, r.results, i.tests);
+          if (!r.results.length) out(`${i.name}: no test results. The Testelligent output may say why.`);
+        }
       });
-      for (const m of r.messages) out(m);
-      if (r.cancelled) {
-        this.model.restore(tests.map(t => t.id));
-      } else {
-        this.model.applyResults(project, r.results, tests);
-        if (!r.results.length) out(`${name}: no test results. The Testelligent output may say why.`);
-      }
     } catch (e) {
-      out(`${name}: ${(e as Error).message}`);
-      this.model.restore(tests.map(t => t.id), (e as Error).message);
-      void vscode.window.showErrorMessage(`Testelligent could not run ${name}: ${(e as Error).message}`, 'Show Output').then(p => { if (p) this.log.show(true); });
+      for (const i of items) failed(i, (e as Error).message);
     } finally {
       for (const l of listeners) l.dispose();
       for (const d of sessions) void vscode.debug.stopDebugging(d).then(undefined, () => undefined);
     }
+    for (const [problem, where] of problems) {
+      out(`${where.join(', ')}: ${problem}`);
+      void vscode.window.showErrorMessage(`Testelligent could not run ${where.join(', ')}: ${problem}`, 'Show Output').then(p => { if (p) this.log.show(true); });
+    }
     // Tests the run discovered (for example inherited ones) are new to the listener too.
-    const ran = new Set(tests.map(t => t.id));
-    for (const t of this.model.projectTests(project)) if (ran.has(t.id) || t.fromResults) update(t);
+    for (const i of items) {
+      const ran = new Set(i.tests.map(t => t.id));
+      for (const t of this.model.projectTests(i.path)) if (ran.has(t.id) || t.fromResults) update(t);
+    }
   }
-  private async startDebugging(name: string, dir: string, configuration: Record<string, unknown>, sessions: vscode.DebugSession[], listeners: vscode.Disposable[]): Promise<DebugHandle> {
+
+  private async startDebugging(name: string, dir: string, configuration: Record<string, unknown>, options: DebugOptions, sessions: vscode.DebugSession[], listeners: vscode.Disposable[]): Promise<DebugHandle> {
     // A marker in the configuration tells our session from any other that starts meanwhile.
     const marker = `testelligent-${Math.random().toString(36).slice(2)}`;
     let end!: () => void;
@@ -212,6 +241,15 @@ export class Runs implements vscode.Disposable {
     listeners.push(
       vscode.debug.onDidStartDebugSession(s => { if (s.configuration.testelligentRun === marker && !s.parentSession) sessions.push(s); }),
       vscode.debug.onDidTerminateDebugSession(s => { if (s.configuration.testelligentRun === marker && !s.parentSession) end(); }));
+    const { sourceFile } = options;
+    if (sourceFile) {
+      listeners.push(vscode.debug.registerDebugAdapterTrackerFactory(String(configuration.type), {
+        // Trackers see each message before VS Code does, so a corrected path is the one it shows.
+        createDebugAdapterTracker: session => session.configuration.testelligentRun !== marker ? undefined : {
+          onDidSendMessage: m => { for (const frame of m?.type === 'response' && m.command === 'stackTrace' ? m.body?.stackFrames ?? [] : []) if (frame.source?.path) frame.source.path = sourceFile(frame.source.path); },
+        },
+      }));
+    }
     const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(dir));
     const started = await vscode.debug.startDebugging(folder, { ...configuration, name: `Testelligent: ${name}`, testelligentRun: marker } as unknown as vscode.DebugConfiguration);
     if (!started) end();

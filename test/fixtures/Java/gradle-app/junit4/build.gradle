@@ -1,0 +1,4 @@
+plugins { id 'java' }
+repositories { mavenCentral() }
+// Without useJUnitPlatform(), Gradle runs JUnit 4 by itself.
+dependencies { testImplementation 'junit:junit:4.13.2' }

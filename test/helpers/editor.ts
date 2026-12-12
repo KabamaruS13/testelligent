@@ -43,8 +43,8 @@ export async function openAt(file: string, text: string): Promise<vscode.TextEdi
   return editor;
 }
 
-/** Records every breakpoint the debugger stops at, then lets the program go on. */
-export function recordStops(debugType: string): { file: string; line: number }[] {
+/** Records every breakpoint the debugger stops at, then lets the program go on. `paused` runs in between. */
+export function recordStops(debugType: string, paused?: () => Promise<void>): { file: string; line: number }[] {
   const stops: { file: string; line: number }[] = [];
   vscode.debug.registerDebugAdapterTrackerFactory(debugType, {
     createDebugAdapterTracker: session => ({
@@ -53,6 +53,7 @@ export function recordStops(debugType: string): { file: string; line: number }[]
         const threadId = m.body.threadId;
         const trace = await session.customRequest('stackTrace', { threadId, startFrame: 0, levels: 1 });
         stops.push({ file: trace.stackFrames[0].source?.path ?? '', line: trace.stackFrames[0].line });
+        await paused?.();
         await session.customRequest('continue', { threadId });
       },
     }),

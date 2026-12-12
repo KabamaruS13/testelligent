@@ -1,0 +1,22 @@
+// Added by Testelligent to the Gradle runs it starts. Reports results and lets a debugger in; changes nothing in the project.
+def reporter = System.getenv('TESTELLIGENT_JAR')
+def debugPort = System.getenv('TESTELLIGENT_DEBUG_PORT')
+def features = new groovy.json.JsonSlurper().parseText(System.getenv('TESTELLIGENT_FEATURES') ?: '{}')
+gradle.projectsEvaluated {
+    gradle.allprojects {
+        tasks.withType(Test).configureEach {
+            classpath = files(classpath, reporter)
+            // Run again even if nothing changed.
+            outputs.upToDateWhen { false }
+            outputs.cacheIf { false }
+            systemProperty 'cucumber.plugin', 'testelligent.CucumberPlugin'
+            def own = features[project.projectDir.canonicalPath]
+            if (own) { systemProperty 'cucumber.features', own }
+            if (debugPort) {
+                maxParallelForks = 1
+                forkEvery = 0
+                jvmArgs "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=127.0.0.1:${debugPort}"
+            }
+        }
+    }
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent><groupId>samples</groupId><artifactId>maven-app</artifactId><version>1</version></parent>
+  <artifactId>maven-testng</artifactId>
+  <dependencies>
+    <dependency><groupId>org.testng</groupId><artifactId>testng</artifactId><version>7.12.0</version><scope>test</scope></dependency>
+  </dependencies>
+</project>

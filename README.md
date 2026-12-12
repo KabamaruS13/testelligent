@@ -1,12 +1,14 @@
 # Testelligent: Test Manager
 
-A Unit Tests window for .NET, Python, JavaScript and TypeScript in VS Code, in the style of JetBrains Rider. It finds your tests, runs and debugs them, and shows the results in a tree with the output of each test beside it.
+A Unit Tests window for .NET, Java, Kotlin, Python, JavaScript and TypeScript in VS Code, in the style of JetBrains Rider. It finds your tests, runs and debugs them, and shows the results in a tree with the output of each test beside it.
 
 ![The Unit Tests panel with a failed test, its output and environment variables](docs/screenshot.png)
 
 | Language | Frameworks | Gherkin |
 | --- | --- | --- |
 | .NET (C#) | xUnit, NUnit, MSTest | Reqnroll |
+| Java | JUnit 4 and later, TestNG | Cucumber-JVM |
+| Kotlin | JUnit, kotlin.test, Kotest | Cucumber-JVM |
 | Python | pytest, unittest | behave, pytest-bdd |
 | JavaScript, TypeScript | Jest, Vitest, Mocha, Playwright Test | Cucumber.js |
 
@@ -30,12 +32,19 @@ A Unit Tests window for .NET, Python, JavaScript and TypeScript in VS Code, in t
 
 ![Jest, Vitest, Mocha, Playwright and Cucumber.js tests in one tree](docs/javascript.png)
 
+![Java and Kotlin tests from Gradle and Maven in one tree](docs/java.png)
+
 ## Requirements
 
 For .NET:
 
 - The [.NET SDK](https://dotnet.microsoft.com/download). Testelligent runs `dotnet build` and `dotnet test`.
 - To **debug** tests, Microsoft's [C# extension](https://marketplace.visualstudio.com/items?itemName=ms-dotnettools.csharp), which provides the .NET debugger. Testelligent starts the tests and attaches the debugger to them, so breakpoints in tests and in Reqnroll step definitions are hit.
+
+For Java and Kotlin:
+
+- A JDK, and Gradle or Maven. Testelligent uses the project's `gradlew` or `mvnw` if there is one. Tested with Gradle 7.6, Maven 3.8, JUnit 4.13, 5.12 and 6.1, TestNG 7.12, Kotest 5.9 and Cucumber-JVM 7 and 8, on Java 17.
+- To **debug** tests, Microsoft's [Debugger for Java](https://marketplace.visualstudio.com/items?itemName=vscjava.vscode-java-debug) and Red Hat's [Language Support for Java](https://marketplace.visualstudio.com/items?itemName=redhat.java), which it relies on. The first debug run after opening a project waits until the latter has read it. Breakpoints also work in Kotlin files, as long as the file is named after its class.
 
 For Python:
 
@@ -49,7 +58,7 @@ For JavaScript and TypeScript:
 
 ## Using it
 
-Open a folder with test projects. For .NET, Testelligent looks for `.csproj` files that reference xUnit, NUnit, MSTest, Reqnroll or `Microsoft.NET.Test.Sdk`. For Python, it looks for test files, grouped by the closest folder with a `pyproject.toml`, `pytest.ini`, `setup.cfg`, `setup.py` or `tox.ini`, and for features with behave steps. For JavaScript and TypeScript, it looks for packages (`package.json`) that depend on one of the frameworks or have its config file; packages in a monorepo can share the one at the root. Open the **Unit Tests** tab in the bottom panel (or run **Testelligent: Show Unit Tests**).
+Open a folder with test projects. For .NET, Testelligent looks for `.csproj` files that reference xUnit, NUnit, MSTest, Reqnroll or `Microsoft.NET.Test.Sdk`. For Java and Kotlin, it looks for Gradle and Maven modules with tests in `src/test` (or other `src/…Test` folders). For Python, it looks for test files, grouped by the closest folder with a `pyproject.toml`, `pytest.ini`, `setup.cfg`, `setup.py` or `tox.ini`, and for features with behave steps. For JavaScript and TypeScript, it looks for packages (`package.json`) that depend on one of the frameworks or have its config file; packages in a monorepo can share the one at the root. Open the **Unit Tests** tab in the bottom panel (or run **Testelligent: Show Unit Tests**).
 
 In the tree:
 
@@ -77,7 +86,10 @@ Double-click a session tab to rename it.
 | `testelligent.python.behaveArguments` | `[]` | Extra arguments for behave, such as `["--tags", "not @slow"]`. |
 | `testelligent.javascript.nodePath` | empty | The `node` that runs the tests. Empty uses the one on your PATH. |
 | `testelligent.javascript.extraArguments` | `{}` | Extra arguments per framework, such as `{ "jest": ["--config", "jest.unit.js"], "playwright": ["--project", "chromium"] }`. |
-| `testelligent.disabledLanguages` | `[]` | Languages to leave alone: `dotnet`, `python`, `javascript`. |
+| `testelligent.java.home` | empty | The JDK for Gradle and Maven, as `JAVA_HOME`. Empty uses your environment's. |
+| `testelligent.java.gradleCommand`, `testelligent.java.mavenCommand` | empty | The build commands. Empty uses the project's wrapper, or `gradle` and `mvn` from your PATH. |
+| `testelligent.java.gradleArguments`, `testelligent.java.mavenArguments` | `[]` | Extra arguments, such as `["--offline"]` or `["-Pfast"]`. |
+| `testelligent.disabledLanguages` | `[]` | Languages to leave alone: `dotnet`, `java`, `python`, `javascript`. |
 | `testelligent.revealOnRun` | `true` | Show the Unit Tests panel when tests start. |
 | `testelligent.testingIntegration` | `true` | Also show tests in VS Code's Testing view and run icons in the editor. Turn this off if C# Dev Kit already shows them. |
 
@@ -86,6 +98,10 @@ Double-click a session tab to rename it.
 - Testelligent reads tests from source, so it needs no build to list them. Tests it cannot see in source, such as tests inherited from an abstract base class, appear after the first run.
 - For .NET, only C# test projects are listed. F# and Visual Basic tests are not.
 - For Python, tests are found by pytest's default names (`test*` functions, `Test*` classes). `python_files` and `testpaths` are followed; custom `python_functions` and `python_classes` are not, so such tests appear after the first run.
+- For Java and Kotlin, a run is a normal Gradle or Maven run, so it compiles first. Modules of one build run in a single command. Testelligent adds a small reporter to that run and changes nothing in your project.
+- Gradle and Maven cannot pick single tests inside a Kotest spec. Choosing one runs its top-level block; choosing tests in several blocks runs the whole spec classes.
+- Cucumber scenarios in Java and Kotlin need a class that runs them (`@Suite` with `@IncludeEngines("cucumber")`, or `@RunWith(Cucumber.class)`). If a module has several, chosen scenarios run with the one closest to the feature file.
+- Android's local unit tests use the `testDebugUnitTest` task; this has not been tested.
 - For JavaScript and TypeScript, tests made inside helper functions and tests with computed names get their final names after the first run. Test file patterns are read from the config when they are written out there; patterns built in code fall back to the framework's defaults. Yarn Plug'n'Play, which has no `node_modules`, is not supported yet.
 - Playwright tests that run in several browsers show one result per browser.
 - Reqnroll support was tested with Reqnroll 3.3 on xUnit, NUnit and MSTest. Feature files must use English Gherkin keywords; files with another `# language:` are skipped. SpecFlow projects are recognised and use the same naming, but have not been tested.

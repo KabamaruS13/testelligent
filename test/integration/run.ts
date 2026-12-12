@@ -18,6 +18,8 @@ interface Suite {
 const suites: Record<string, Suite> = {
   dotnet: { fixture: 'Samples' },
   'dotnet-debug': { fixture: 'Samples', extensions: { match: /^ms-dotnettools\.(csharp|vscode-dotnet-runtime)-/, needed: 'ms-dotnettools.csharp' } },
+  java: { fixture: 'Java' },
+  'java-debug': { fixture: 'Java', extensions: { match: /^(vscjava\.|redhat\.java-|visualstudioexptteam\.)/i, needed: 'vscjava.vscode-java-debug' } },
   javascript: { fixture: 'JavaScript', modules: javascriptSamples },
   'javascript-debug': { fixture: 'JavaScript', modules: javascriptSamples },
   python: { fixture: 'Python', settings: () => ({ 'testelligent.python.interpreterPath': testPython() }) },
@@ -35,7 +37,7 @@ async function runSuite(name: string) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(process.env.TESTELLIGENT_TMP ?? os.tmpdir(), 'testelligent-')));
   const workspace = path.join(base, suite.fixture);
   const source = path.resolve(__dirname, '../../../test/fixtures', suite.fixture);
-  fs.cpSync(source, workspace, { recursive: true, filter: f => !/[\\/](bin|obj|TestResults|node_modules|test-results|__pycache__|\.pytest_cache)$/.test(f) });
+  fs.cpSync(source, workspace, { recursive: true, filter: f => !/[\\/](bin|obj|build|target|\.gradle|TestResults|node_modules|test-results|__pycache__|\.pytest_cache)$/.test(f) });
   if (suite.modules) fs.symlinkSync(path.join(suite.modules(), 'node_modules'), path.join(workspace, 'node_modules'), 'junction');
   const extensions = path.join(base, 'ext');
   fs.mkdirSync(extensions);
