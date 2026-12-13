@@ -5,11 +5,12 @@ import { listFiles } from '../languages/files';
 import { ReportTail, runProcess } from '../languages/process';
 import { classNameOf, type TestInfo } from '../model';
 import type { Outcome, TestResult } from '../results';
+import { cucumberResults, cucumberRunner, scanCucumber, scenarioList, type CucumberRunner } from './cucumber';
 import { scanSwift, settleXCTest } from './scan';
 
 export interface SwiftProject extends SourceProject {
   /** Test targets and their folders. */
-  targets: { name: string; dir: string }[];
+  targets: { name: string; dir: string; cucumber?: CucumberRunner }[];
 }
 
 export const skippedDirs = new Set(['.build', '.swiftpm', 'build', 'DerivedData', 'Pods', 'Carthage', 'node_modules']);
@@ -23,14 +24,15 @@ export function findSwiftProjects(root: string): { projects: SwiftProject[]; pro
   for (const manifest of manifests) {
     const dir = path.dirname(manifest);
     const text = read(manifest).replace(/\/\/.*$/gm, '');
-    const targets = new Map<string, string>();
-    for (const m of text.matchAll(/\.testTarget\s*\(\s*name\s*:\s*"([^"]+)"([\s\S]*?)\)\s*[,\]]/g)) {
-      const custom = /\bpath\s*:\s*"([^"]+)"/.exec(m[2])?.[1];
-      targets.set(m[1], path.join(dir, custom ?? path.join('Tests', m[1])));
+    const targets = new Map<string, { dir: string; cucumber?: CucumberRunner }>();
+    for (const m of text.matchAll(/\.testTarget\s*\(\s*name\s*:\s*"([^"]+)"/g)) {
+      const args = callArguments(text, m.index + m[0].length);
+      const custom = /\bpath\s*:\s*"([^"]+)"/.exec(args.replace(/\[[^\]]*\]/g, ''))?.[1];
+      targets.set(m[1], { dir: path.join(dir, custom ?? path.join('Tests', m[1])), cucumber: cucumberRunner(args) });
     }
     // Manifests built in code: every folder under Tests is a target.
-    if (!targets.size) for (const e of (() => { try { return fs.readdirSync(path.join(dir, 'Tests'), { withFileTypes: true }); } catch { return []; } })()) if (e.isDirectory()) targets.set(e.name, path.join(dir, 'Tests', e.name));
-    const list = [...targets].map(([name, d]) => ({ name, dir: d })).filter(t => fs.existsSync(t.dir));
+    if (!targets.size) for (const e of (() => { try { return fs.readdirSync(path.join(dir, 'Tests'), { withFileTypes: true }); } catch { return []; } })()) if (e.isDirectory()) targets.set(e.name, { dir: path.join(dir, 'Tests', e.name) });
+    const list = [...targets].map(([name, t]) => ({ name, ...t })).filter(t => fs.existsSync(t.dir));
     if (!list.length) continue;
     const name = /\bPackage\s*\(\s*name\s*:\s*"([^"]+)"/.exec(text)?.[1] ?? path.basename(dir);
     projects.push({ path: `${dir}#swift`, name, dir, file: manifest, framework: 'Swift', targets: list });
@@ -38,8 +40,20 @@ export function findSwiftProjects(root: string): { projects: SwiftProject[]; pro
   return { projects, projectDirs };
 }
 
-/** Swift Testing names tests by their signature, `adds()`; XCTest by the method name. */
-const isSwiftTesting = (t: Pick<TestInfo, 'method'>) => t.method.endsWith(')');
+/** The rest of a call, from just after its opening parenthesis to the one that closes it. */
+function callArguments(text: string, from: number): string {
+  let depth = 1;
+  for (let i = from; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') { i = text.indexOf('"', i + 1); if (i < 0) break; continue; }
+    if (ch === '(') depth++;
+    else if (ch === ')' && --depth === 0) return text.slice(from, i);
+  }
+  return text.slice(from);
+}
+
+/** Swift Testing names tests by their signature, `adds()`; XCTest by the method name. Scenarios are neither. */
+const isSwiftTesting = (t: Pick<TestInfo, 'method' | 'bdd'>) => !t.bdd && t.method.endsWith(')');
 
 export function scanSwiftProject(p: SwiftProject, context: ScanContext): ScanOutput {
   const out: ScanOutput = { tests: [], classes: [], notes: [] };
@@ -60,6 +74,14 @@ export function scanSwiftProject(p: SwiftProject, context: ScanContext): ScanOut
         });
       }
     });
+    if (target.cucumber) {
+      const features = listFiles(target.dir, n => n.endsWith('.feature'), { skip: skippedDirs, nested: context.projectDirs });
+      const bdd = scanCucumber(target.dir, features, context);
+      out.tests.push(...bdd.tests);
+      out.classes.push(...bdd.classes);
+      out.notes.push(...bdd.notes);
+      if (bdd.tests.length) frameworks.add('CucumberSwift');
+    }
   }
   p.framework = [...frameworks].sort().join(', ') || 'Swift';
   return out;
@@ -71,6 +93,7 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function swiftFilters(tests: readonly TestInfo[], wholeClasses: ReadonlySet<string>): string[] {
   const out = new Set<string>();
   for (const t of tests) {
+    if (t.bdd) continue;
     const types = t.classPath.join(isSwiftTesting(t) ? '/' : '.');
     const owner = `^${escape(t.namespace)}\\.${types ? escape(types) + '/' : ''}`;
     if (wholeClasses.has(t.className) && types) out.add(owner);
@@ -88,15 +111,23 @@ export class SwiftResults {
   private readonly running = new Map<string, Running>();
   private xctest: { key: string; target: string; types: string[]; method: string; out: string[]; issues: string[]; skip?: string } | undefined;
 
-  constructor(tests: readonly TestInfo[], private readonly onResult: (r: TestResult) => void) {
+  /** With `chosenOnly`, results of other tests are left out: for runs that cannot choose tests by name. */
+  constructor(tests: readonly TestInfo[], private readonly onResult: (r: TestResult) => void, private readonly chosenOnly = false) {
     for (const t of tests) this.byId.set(JSON.stringify([t.namespace, ...t.classPath, t.method]), t);
   }
 
   private emit(target: string, types: string[], method: string, r: Omit<TestResult, 'className' | 'method' | 'namespace' | 'classPath'>): void {
     const known = this.byId.get(JSON.stringify([target, ...types, method]));
+    if (!known && this.chosenOnly && !(r.outcome === 'failed' && (target === 'CucumberSwift' || types[0] === 'CucumberFeatures'))) return;
     const result: TestResult = { ...r, namespace: target, classPath: known?.classPath ?? types, className: known?.className ?? classNameOf(target, types), method };
     this.results.push(result);
     this.onResult(result);
+  }
+
+  /** A result read elsewhere, such as from CucumberSwift's report. */
+  add(r: TestResult): void {
+    this.results.push(r);
+    this.onResult(r);
   }
 
   /** XCTest prints `Test Case '-[Target.Class testX]' started.` on macOS, and `Test Case 'Class.testX' started at …` elsewhere. */
@@ -112,6 +143,8 @@ export class SwiftResults {
       const t = this.xctest?.key === key ? this.xctest : { key, target, types: type.split('.'), method, out: [], issues: [] as string[] };
       this.xctest = undefined;
       const outcome: Outcome = what === 'passed' ? 'passed' : what === 'failed' ? 'failed' : 'skipped';
+      // CucumberSwift checks the feature files in a test of its own: worth showing only when it fails.
+      if (t.target === 'CucumberSwift' && outcome !== 'failed') return;
       const message = outcome === 'skipped' ? ('skip' in t ? t.skip : undefined) : t.issues.map(i => i.replace(/^.*?: (error: )?-?\[?[\w. ]+\]? : /, '')).join('\n');
       this.emit(t.target || this.firstTarget(t.types[0]), t.types, t.method, {
         displayName: t.method, outcome, durationMs: Number(seconds ?? 0) * 1000, message: message || undefined,
@@ -136,6 +169,8 @@ export class SwiftResults {
     const p = e.payload;
     const id: string | undefined = p.testID;
     if (!id) return;
+    // CucumberSwift's scenarios are read from its report; its check of the feature files counts only when it fails.
+    if (/^[^/]+\.CucumberFeatures\//.test(id) && !(/\/gherkin\(\)/.test(id) && ['testStarted', 'issueRecorded', 'testEnded'].includes(p.kind))) return;
     const at = Number(p.instant?.since1970 ?? 0) * 1000;
     const text = (p.messages ?? []).map((m: any) => m.text).join('\n');
     switch (p.kind) {
@@ -173,6 +208,7 @@ export class SwiftResults {
         this.running.delete(id);
         const { target, types, method } = parseId(id);
         if (!run || !method.endsWith(')') || run.caseResults.length) break; // suites, and tests reported case by case
+        if (types[0] === 'CucumberFeatures' && !run.issues.length) break;
         this.emit(target, types, method, { displayName: method, outcome: run.issues.length ? 'failed' : 'passed', durationMs: at - run.started, ...this.issues(run.issues) });
         break;
       }
@@ -215,7 +251,7 @@ const capture = (command: string, args: string[], cwd: string, c: RunContext) =>
 };
 
 /** Builds the tests, then starts XCTest's runner and the Swift Testing helper under LLDB, as `swift test` would start them. */
-async function debugRun(p: SwiftProject, c: RunContext, events: string, whole: ReadonlySet<string>, results: SwiftResults) {
+async function debugRun(p: SwiftProject, c: RunContext, events: string, plan: RunPlan, results: SwiftResults) {
   const swift = c.settings('swift.path', '').trim() || 'swift';
   const built: string[] = [];
   c.onOutput(`> ${swift} build --build-tests`);
@@ -228,19 +264,18 @@ async function debugRun(p: SwiftProject, c: RunContext, events: string, whole: R
   if (!bundle) return { cancelled: false, results: [], messages: [], problem: `No test bundle in ${bin}.` };
   const xcrun = async (...args: string[]) => (await capture('xcrun', args, p.dir, c)).out.pop()?.trim() ?? '';
   const [platform, swiftPath, xctest] = [await xcrun('--show-sdk-platform-path'), await xcrun('--find', 'swift'), await xcrun('--find', 'xctest')];
-  const env = { ...c.env, DYLD_FRAMEWORK_PATH: path.join(platform, 'Developer/Library/Frameworks'), DYLD_LIBRARY_PATH: path.join(platform, 'Developer/usr/lib') };
-  const chosen = c.selectors ? c.tests : undefined;
-  const xcTests = chosen?.filter(t => !isSwiftTesting(t));
-  const swiftTests = chosen?.filter(isSwiftTesting);
+  const env = { ...c.env, ...plan.env, DYLD_FRAMEWORK_PATH: path.join(platform, 'Developer/Library/Frameworks'), DYLD_LIBRARY_PATH: path.join(platform, 'Developer/usr/lib') };
+  const { xcTests, swiftTests, xcScenarios, testingScenarios } = plan;
   const bundlePath = path.join(bin, bundle);
   const launches: { program: string; args: string[] }[] = [];
-  if (!xcTests || xcTests.length) {
-    const only = xcTests && xcTests.map(t => `${t.namespace}.${t.classPath.join('.')}/${t.method}`).join(',');
+  if (!xcTests || xcTests.length || xcScenarios.length) {
+    // CucumberSwift's XCTest runner makes its tests only in a run of every test.
+    const only = xcTests && !xcScenarios.length && xcTests.map(t => `${t.namespace}.${t.classPath.join('.')}/${t.method}`).join(',');
     launches.push({ program: xctest, args: [...(only ? ['-XCTest', only] : []), bundlePath] });
   }
-  if (!swiftTests || swiftTests.length) {
+  if (!swiftTests || swiftTests.length || testingScenarios.length) {
     const helper = path.join(path.dirname(swiftPath), '../libexec/swift/pm/swiftpm-testing-helper');
-    const own = swiftTests ? swiftFilters(swiftTests, whole) : [];
+    const own = swiftTests ? [...swiftFilters(swiftTests, plan.whole), ...plan.scenarioFilters] : [];
     launches.push({ program: helper, args: ['--test-bundle-path', path.join(bundlePath, 'Contents/MacOS', bundle.replace(/\.xctest$/, '')), '--testing-library', 'swift-testing', '--event-stream-output-path', events, '--event-stream-version', '0', ...own.flatMap(f => ['--filter', f])] });
   }
   for (const l of launches) {
@@ -255,27 +290,78 @@ async function debugRun(p: SwiftProject, c: RunContext, events: string, whole: R
   return { cancelled: c.signal.aborted, results: results.results, messages: [] };
 }
 
+interface RunPlan {
+  whole: ReadonlySet<string>;
+  /** Chosen tests by kind; undefined when every test runs. */
+  xcTests?: TestInfo[];
+  swiftTests?: TestInfo[];
+  xcScenarios: TestInfo[];
+  testingScenarios: TestInfo[];
+  scenarioFilters: string[];
+  filters: string[];
+  extra: string[];
+  env: Record<string, string>;
+  report?: string;
+  /** The run cannot choose tests by name, so results of others are left out. */
+  unfiltered: boolean;
+}
+
+const targetOf = (p: SwiftProject, t: TestInfo) => p.targets.find(x => t.file?.startsWith(x.dir + path.sep));
+
+/** What `swift test` needs to run the chosen tests, CucumberSwift's scenarios among them. */
+export function runPlan(p: SwiftProject, c: Pick<RunContext, 'tests' | 'selectors' | 'resultsDir'>): RunPlan {
+  const whole = new Set((c.selectors ?? []).flatMap(s => (s.kind === 'class' ? [s.className] : [])));
+  const cucumber = p.targets.some(t => t.cucumber);
+  const report = cucumber ? path.join(c.resultsDir, 'cucumber.json') : undefined;
+  const env: Record<string, string> = report ? { CUCUMBER_REPORT_PATH: report } : {};
+  const none = { whole, xcScenarios: [], testingScenarios: [], scenarioFilters: [], extra: [], env, report, unfiltered: false };
+  if (!c.selectors) return { ...none, filters: [] };
+  const scenarios = c.tests.filter(t => t.bdd);
+  const xcScenarios = scenarios.filter(t => targetOf(p, t)?.cucumber === 'xctest');
+  const testingScenarios = scenarios.filter(t => targetOf(p, t)?.cucumber === 'testing');
+  const xcTests = c.tests.filter(t => !t.bdd && !isSwiftTesting(t));
+  const swiftTests = c.tests.filter(isSwiftTesting);
+  if (cucumber) env.CUCUMBER_SCENARIOS = scenarioList(scenarios);
+  const scenarioFilters = [...new Set(testingScenarios.map(t => `^${escape(targetOf(p, t)!.name)}\\.CucumberFeatures/`))];
+  const plan = { ...none, xcTests, swiftTests, xcScenarios, testingScenarios, scenarioFilters };
+  // CucumberSwift's XCTest runner makes its tests only in a run of every test, so it can take no filter.
+  if (xcScenarios.length) return { ...plan, filters: [], unfiltered: true, extra: swiftTests.length || testingScenarios.length ? [] : ['--disable-swift-testing'] };
+  return { ...plan, filters: [...swiftFilters(c.tests, whole), ...scenarioFilters] };
+}
+
+/** Adds the scenarios' results from CucumberSwift's report. */
+function readCucumberReport(plan: RunPlan, c: RunContext, results: SwiftResults): void {
+  if (!plan.report) return;
+  let report: unknown;
+  try { report = JSON.parse(fs.readFileSync(plan.report, 'utf8')); } catch { return; }
+  for (const r of cucumberResults(report, c.tests)) results.add(r);
+}
+
 async function run(p: SwiftProject, c: RunContext) {
   const events = path.join(c.resultsDir, 'events.jsonl');
   fs.writeFileSync(events, '');
-  const whole = new Set((c.selectors ?? []).flatMap(s => (s.kind === 'class' ? [s.className] : [])));
-  const filters = c.selectors ? swiftFilters(c.tests, whole) : [];
-  const results = new SwiftResults(c.tests, r => c.onLive({ outcome: r.outcome, test: { className: r.className, method: r.method } }));
+  const plan = runPlan(p, c);
+  const results = new SwiftResults(c.tests, r => c.onLive({ outcome: r.outcome, test: { className: r.className, method: r.method } }), plan.unfiltered);
   if (c.debug) {
     const tail = new ReportTail<any>(events, e => results.event(e));
-    try { return await debugRun(p, c, events, whole, results); } finally { tail.stop(); }
+    try {
+      const r = await debugRun(p, c, events, plan, results);
+      if (!r.cancelled && !r.problem) readCucumberReport(plan, c, results);
+      return { ...r, results: results.results };
+    } finally { tail.stop(); }
   }
   const swift = c.settings('swift.path', '').trim() || 'swift';
-  const args = ['test', '--event-stream-output-path', events, '--event-stream-version', '0', ...c.settings<string[]>('swift.testArguments', []).filter(a => typeof a === 'string'), ...filters.flatMap(f => ['--filter', f])];
+  const args = ['test', '--event-stream-output-path', events, '--event-stream-version', '0', ...plan.extra, ...c.settings<string[]>('swift.testArguments', []).filter(a => typeof a === 'string'), ...plan.filters.flatMap(f => ['--filter', f])];
   const tail = new ReportTail<any>(events, e => results.event(e));
   const said: string[] = [];
   c.onOutput(`> ${swift} ${args.join(' ')}`);
   let r;
   try {
-    r = await runProcess({ command: swift, args, cwd: p.dir, env: c.env, signal: c.signal, onLine: l => { c.onOutput(l); said.push(l); results.line(l); } });
+    r = await runProcess({ command: swift, args, cwd: p.dir, env: { ...c.env, ...plan.env }, signal: c.signal, onLine: l => { c.onOutput(l); said.push(l); results.line(l); } });
   } finally {
     tail.stop();
   }
+  if (!r.cancelled) readCucumberReport(plan, c, results);
   const errors = compileErrors(said);
   const problem = r.cancelled || results.results.length ? undefined : r.error ?? (r.exitCode ? ['The build failed before any test ran.', ...errors.slice(0, 5)].join('\n') : undefined);
   return { cancelled: r.cancelled, results: results.results, messages: [], problem };

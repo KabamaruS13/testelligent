@@ -1,0 +1,24 @@
+{
+  "originHash" : "4d1b4a0ee4144d33f0f5fe92df92f0a45eddc4175e4c9e8bed191e383010aacd",
+  "pins" : [
+    {
+      "identity" : "cucumberswift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/cucumberswift/CucumberSwift.git",
+      "state" : {
+        "revision" : "8ef3403e7385a1b1381368ccba66757eeb9f36bb",
+        "version" : "6.10.0"
+      }
+    },
+    {
+      "identity" : "cucumberswiftexpressions",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/cucumberswift/CucumberSwiftExpressions.git",
+      "state" : {
+        "revision" : "ab4c6482d3230d24a13814a961b6fff1d50f830f",
+        "version" : "1.4.2"
+      }
+    }
+  ],
+  "version" : 3
+}

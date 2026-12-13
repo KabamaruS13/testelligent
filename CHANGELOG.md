@@ -9,6 +9,7 @@
 - JavaScript and TypeScript: Jest, Vitest, Mocha and Playwright Test, with one result per row of `each` tests and per browser project.
 - Gherkin in JavaScript: Cucumber.js scenarios.
 - Swift packages: XCTest and Swift Testing, with tags as categories and one result per set of arguments. Debugging uses LLDB DAP.
+- Gherkin in Swift: CucumberSwift scenarios, with its XCTest runner or its Swift Testing runner.
 - One run can mix languages.
 - New settings to pick the Python interpreter and framework and the Node.js command, pass extra arguments, and switch a language off.
 
