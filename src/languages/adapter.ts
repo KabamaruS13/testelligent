@@ -36,6 +36,8 @@ export type Settings = <T>(key: string, fallback: T) => T;
 export interface DebugOptions {
   /** The file to show for one the debugger names, when it names copies instead of sources. */
   sourceFile?(file: string): string;
+  /** Receives what the program prints, for runners that report on the console. */
+  onOutput?(text: string, category: string): void;
 }
 
 export interface DebugHandle {

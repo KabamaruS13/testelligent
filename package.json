@@ -1,7 +1,7 @@
 {
   "name": "testelligent-test-manager",
   "displayName": "Testelligent: Test Manager",
-  "description": "A Unit Tests window for .NET, Java, Kotlin, Python, JavaScript and TypeScript in the style of JetBrains Rider: test tree, sessions, run, debug, output and environment variables.",
+  "description": "A Unit Tests window for .NET, Java, Kotlin, Python, JavaScript, TypeScript and Swift in the style of JetBrains Rider: test tree, sessions, run, debug, output and environment variables.",
   "version": "0.1.1",
   "publisher": "KabamaruS13",
   "license": "MIT",
@@ -55,7 +55,10 @@
     "testng",
     "kotest",
     "gradle",
-    "maven"
+    "maven",
+    "swift",
+    "xctest",
+    "swift-testing"
   ],
   "activationEvents": [
     "workspaceContains:**/*.csproj",
@@ -68,6 +71,7 @@
     "workspaceContains:**/__tests__/**",
     "workspaceContains:**/.mocharc.*",
     "workspaceContains:**/*.feature",
+    "workspaceContains:**/Package.swift",
     "workspaceContains:**/build.gradle",
     "workspaceContains:**/build.gradle.kts",
     "workspaceContains:**/pom.xml"
@@ -176,22 +180,22 @@
         },
         {
           "command": "testelligent.runContext",
-          "when": "editorLangId =~ /^(csharp|java|kotlin|python|javascript|javascriptreact|typescript|typescriptreact)$/ || resourceExtname =~ /^\\.(feature|kt)$/"
+          "when": "editorLangId =~ /^(csharp|java|kotlin|python|javascript|javascriptreact|typescript|typescriptreact|swift)$/ || resourceExtname =~ /^\\.(feature|kt)$/"
         },
         {
           "command": "testelligent.debugContext",
-          "when": "editorLangId =~ /^(csharp|java|kotlin|python|javascript|javascriptreact|typescript|typescriptreact)$/ || resourceExtname =~ /^\\.(feature|kt)$/"
+          "when": "editorLangId =~ /^(csharp|java|kotlin|python|javascript|javascriptreact|typescript|typescriptreact|swift)$/ || resourceExtname =~ /^\\.(feature|kt)$/"
         }
       ],
       "editor/context": [
         {
           "command": "testelligent.runContext",
-          "when": "editorLangId =~ /^(csharp|java|kotlin|python|javascript|javascriptreact|typescript|typescriptreact)$/ || resourceExtname =~ /^\\.(feature|kt)$/",
+          "when": "editorLangId =~ /^(csharp|java|kotlin|python|javascript|javascriptreact|typescript|typescriptreact|swift)$/ || resourceExtname =~ /^\\.(feature|kt)$/",
           "group": "testelligent@1"
         },
         {
           "command": "testelligent.debugContext",
-          "when": "editorLangId =~ /^(csharp|java|kotlin|python|javascript|javascriptreact|typescript|typescriptreact)$/ || resourceExtname =~ /^\\.(feature|kt)$/",
+          "when": "editorLangId =~ /^(csharp|java|kotlin|python|javascript|javascriptreact|typescript|typescriptreact|swift)$/ || resourceExtname =~ /^\\.(feature|kt)$/",
           "group": "testelligent@2"
         }
       ],
@@ -279,7 +283,8 @@
               "dotnet",
               "java",
               "python",
-              "javascript"
+              "javascript",
+              "swift"
             ]
           },
           "uniqueItems": true,
@@ -391,6 +396,20 @@
           },
           "default": [],
           "markdownDescription": "Extra arguments for Maven, for example `[\"-o\", \"-Pfast\"]`."
+        },
+        "testelligent.swift.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "The `swift` command. Empty uses `swift` from the `PATH`."
+        },
+        "testelligent.swift.testArguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Extra arguments for `swift test`, for example `[\"--configuration\", \"release\"]`. Debugging builds with `swift build --build-tests` and leaves these out."
         }
       }
     },
@@ -409,6 +428,9 @@
     "breakpoints": [
       {
         "language": "kotlin"
+      },
+      {
+        "language": "swift"
       }
     ]
   },
@@ -417,10 +439,10 @@
     "watch": "node esbuild.js --watch",
     "check": "tsc -p .",
     "test": "npm run check && node esbuild.js --tests && node --test \"out/test/unit/*.js\"",
-    "test:vscode": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet python javascript java",
+    "test:vscode": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet python javascript java swift",
     "vscode:prepublish": "npm run check && node esbuild.js --production",
     "package": "vsce package --no-dependencies",
-    "test:debug": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet-debug python-debug javascript-debug java-debug",
+    "test:debug": "npm run build && node esbuild.js --tests && node out/test/integration/run.js dotnet-debug python-debug javascript-debug java-debug swift-debug",
     "build:java": "node java-reporter/build.js"
   },
   "devDependencies": {

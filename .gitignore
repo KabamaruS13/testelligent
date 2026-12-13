@@ -19,3 +19,5 @@ java-reporter/classes/
 build/
 target/
 .kotlin/
+.build/
+.swiftpm/
