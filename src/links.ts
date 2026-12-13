@@ -25,6 +25,8 @@ const patterns = [
   /(?<link>(?<file>[^\s:"'()<>]+\.[cm]?[jt]sx?):(?<line>\d+):\d+)/g,
   // Java and Kotlin, with the full path put in by the adapter; and compilers: `/p/A.java:[12,5]`, `file:///p/A.kt:12:5`, `/p/A.java:12: error`
   /(?<![^\s("'])(?<link>(?<file>(?:file:\/\/|[A-Za-z]:[\\/]|\/)[^()*?"<>|\n:]+?\.(?:java|kts?)):\[?(?<line>\d+)(?:[:,]\d+\]?)?)/g,
+  // Swift: `at /p/A.swift:12:5`, and compilers
+  /(?<![^\s("'])(?<link>(?<file>(?:[A-Za-z]:[\\/]|\/)[^()*?"<>|\n:]+?\.swift):(?<line>\d+)(?::\d+)?)/g,
   // pytest and behave: `tests/test_a.py:13: AssertionError`, `features/a.feature:15`
   /(?<link>(?<file>(?:[A-Za-z]:[\\/])?[^\s:"'()<>]+\.(?:py|feature)):(?<line>\d+))(?!\d)/g,
 ];

@@ -1,6 +1,6 @@
 # Testelligent: Test Manager
 
-A Unit Tests window for .NET, Java, Kotlin, Python, JavaScript and TypeScript in VS Code, in the style of JetBrains Rider. It finds your tests, runs and debugs them, and shows the results in a tree with the output of each test beside it.
+A Unit Tests window for .NET, Java, Kotlin, Python, JavaScript, TypeScript and Swift in VS Code, in the style of JetBrains Rider. It finds your tests, runs and debugs them, and shows the results in a tree with the output of each test beside it.
 
 ![The Unit Tests panel with a failed test, its output and environment variables](docs/screenshot.png)
 
@@ -11,6 +11,7 @@ A Unit Tests window for .NET, Java, Kotlin, Python, JavaScript and TypeScript in
 | Kotlin | JUnit, kotlin.test, Kotest | Cucumber-JVM |
 | Python | pytest, unittest | behave, pytest-bdd |
 | JavaScript, TypeScript | Jest, Vitest, Mocha, Playwright Test | Cucumber.js |
+| Swift (packages) | XCTest, Swift Testing | not yet |
 
 ## Features
 
@@ -56,9 +57,14 @@ For JavaScript and TypeScript:
 - Node.js, and the framework installed in the project (`npm install` or similar). Tested with Jest 27 to 30, Vitest 1 to 5, Mocha 10 to 12, Playwright Test 1.66 and Cucumber.js 9 and 13.
 - Debugging needs nothing extra: it uses VS Code's own JavaScript debugger.
 
+For Swift:
+
+- A Swift package (`Package.swift`) and the Swift toolchain. Testelligent runs `swift test`. Tested with Swift 6.4 from Xcode 27.2 on macOS.
+- To **debug** tests, LLVM's [LLDB DAP](https://marketplace.visualstudio.com/items?itemName=llvm-vs-code-extensions.lldb-dap) extension. Debugging works on macOS with Xcode, which provides `lldb-dap`.
+
 ## Using it
 
-Open a folder with test projects. For .NET, Testelligent looks for `.csproj` files that reference xUnit, NUnit, MSTest, Reqnroll or `Microsoft.NET.Test.Sdk`. For Java and Kotlin, it looks for Gradle and Maven modules with tests in `src/test` (or other `src/…Test` folders). For Python, it looks for test files, grouped by the closest folder with a `pyproject.toml`, `pytest.ini`, `setup.cfg`, `setup.py` or `tox.ini`, and for features with behave steps. For JavaScript and TypeScript, it looks for packages (`package.json`) that depend on one of the frameworks or have its config file; packages in a monorepo can share the one at the root. Open the **Unit Tests** tab in the bottom panel (or run **Testelligent: Show Unit Tests**).
+Open a folder with test projects. For .NET, Testelligent looks for `.csproj` files that reference xUnit, NUnit, MSTest, Reqnroll or `Microsoft.NET.Test.Sdk`. For Java and Kotlin, it looks for Gradle and Maven modules with tests in `src/test` (or other `src/…Test` folders). For Python, it looks for test files, grouped by the closest folder with a `pyproject.toml`, `pytest.ini`, `setup.cfg`, `setup.py` or `tox.ini`, and for features with behave steps. For JavaScript and TypeScript, it looks for packages (`package.json`) that depend on one of the frameworks or have its config file; packages in a monorepo can share the one at the root. For Swift, it looks for packages with test targets. Open the **Unit Tests** tab in the bottom panel (or run **Testelligent: Show Unit Tests**).
 
 In the tree:
 
@@ -89,7 +95,9 @@ Double-click a session tab to rename it.
 | `testelligent.java.home` | empty | The JDK for Gradle and Maven, as `JAVA_HOME`. Empty uses your environment's. |
 | `testelligent.java.gradleCommand`, `testelligent.java.mavenCommand` | empty | The build commands. Empty uses the project's wrapper, or `gradle` and `mvn` from your PATH. |
 | `testelligent.java.gradleArguments`, `testelligent.java.mavenArguments` | `[]` | Extra arguments, such as `["--offline"]` or `["-Pfast"]`. |
-| `testelligent.disabledLanguages` | `[]` | Languages to leave alone: `dotnet`, `java`, `python`, `javascript`. |
+| `testelligent.swift.path` | empty | The `swift` command. Empty uses the one on your PATH. |
+| `testelligent.swift.testArguments` | `[]` | Extra arguments for `swift test`, such as `["--configuration", "release"]`. |
+| `testelligent.disabledLanguages` | `[]` | Languages to leave alone: `dotnet`, `java`, `python`, `javascript`, `swift`. |
 | `testelligent.revealOnRun` | `true` | Show the Unit Tests panel when tests start. |
 | `testelligent.testingIntegration` | `true` | Also show tests in VS Code's Testing view and run icons in the editor. Turn this off if C# Dev Kit already shows them. |
 
@@ -104,6 +112,7 @@ Double-click a session tab to rename it.
 - Android's local unit tests use the `testDebugUnitTest` task; this has not been tested.
 - For JavaScript and TypeScript, tests made inside helper functions and tests with computed names get their final names after the first run. Test file patterns are read from the config when they are written out there; patterns built in code fall back to the framework's defaults. Yarn Plug'n'Play, which has no `node_modules`, is not supported yet.
 - Playwright tests that run in several browsers show one result per browser.
+- For Swift, Xcode projects (`.xcodeproj`) without a `Package.swift` are not supported; nor are tests that only run on iOS. Swift Testing tests with arguments show one result per set of arguments. What tests print shows in the Testelligent output, not per test, because Swift holds printed text back until the tests end. Running Swift tests was tested on macOS only; Linux should work but has not been tried, and debugging needs macOS.
 - Reqnroll support was tested with Reqnroll 3.3 on xUnit, NUnit and MSTest. Feature files must use English Gherkin keywords; files with another `# language:` are skipped. SpecFlow projects are recognised and use the same naming, but have not been tested.
 - In NUnit projects, running one Scenario Outline also runs any other scenario in the same feature whose name starts with the same words, because of a limit in NUnit's test filter.
 - Projects set up to run with the new Microsoft.Testing.Platform mode of `dotnet test` are not supported yet. The usual VSTest setup is.

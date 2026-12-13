@@ -241,12 +241,16 @@ export class Runs implements vscode.Disposable {
     listeners.push(
       vscode.debug.onDidStartDebugSession(s => { if (s.configuration.testelligentRun === marker && !s.parentSession) sessions.push(s); }),
       vscode.debug.onDidTerminateDebugSession(s => { if (s.configuration.testelligentRun === marker && !s.parentSession) end(); }));
-    const { sourceFile } = options;
-    if (sourceFile) {
+    const { sourceFile, onOutput } = options;
+    if (sourceFile || onOutput) {
       listeners.push(vscode.debug.registerDebugAdapterTrackerFactory(String(configuration.type), {
         // Trackers see each message before VS Code does, so a corrected path is the one it shows.
         createDebugAdapterTracker: session => session.configuration.testelligentRun !== marker ? undefined : {
-          onDidSendMessage: m => { for (const frame of m?.type === 'response' && m.command === 'stackTrace' ? m.body?.stackFrames ?? [] : []) if (frame.source?.path) frame.source.path = sourceFile(frame.source.path); },
+          onDidSendMessage: m => {
+            if (onOutput && m?.type === 'event' && m.event === 'output' && m.body?.category !== 'telemetry') onOutput(String(m.body?.output ?? ''), String(m.body?.category ?? 'console'));
+            if (!sourceFile) return;
+            for (const frame of m?.type === 'response' && m.command === 'stackTrace' ? m.body?.stackFrames ?? [] : []) if (frame.source?.path) frame.source.path = sourceFile(frame.source.path);
+          },
         },
       }));
     }

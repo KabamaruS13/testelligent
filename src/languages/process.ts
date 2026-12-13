@@ -12,6 +12,10 @@ export function killTree(child: ChildProcess): void {
   }
 }
 
+/** Without terminal colors, which some tools print even into a pipe. */
+// eslint-disable-next-line no-control-regex
+export const plain = (line: string) => line.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '');
+
 export interface ProcessOptions {
   command: string;
   args: string[];
@@ -37,9 +41,9 @@ export function runProcess(o: ProcessOptions): Promise<{ exitCode: number | null
       stream.on('data', (chunk: string) => {
         const lines = (rest + chunk).split(/\r?\n/);
         rest = lines.pop()!;
-        for (const l of lines) o.onLine?.(l);
+        for (const l of lines) o.onLine?.(plain(l));
       });
-      rests.push(() => { if (rest) o.onLine?.(rest); });
+      rests.push(() => { if (rest) o.onLine?.(plain(rest)); });
     }
     const finish = (exitCode: number | null, error?: string) => {
       if (done) return;

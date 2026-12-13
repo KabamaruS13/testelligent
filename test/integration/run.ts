@@ -22,6 +22,8 @@ const suites: Record<string, Suite> = {
   'java-debug': { fixture: 'Java', extensions: { match: /^(vscjava\.|redhat\.java-|visualstudioexptteam\.)/i, needed: 'vscjava.vscode-java-debug' } },
   javascript: { fixture: 'JavaScript', modules: javascriptSamples },
   'javascript-debug': { fixture: 'JavaScript', modules: javascriptSamples },
+  swift: { fixture: 'Swift' },
+  'swift-debug': { fixture: 'Swift', extensions: { match: /^llvm-vs-code-extensions\.lldb-dap-/, needed: 'llvm-vs-code-extensions.lldb-dap' } },
   python: { fixture: 'Python', settings: () => ({ 'testelligent.python.interpreterPath': testPython() }) },
   'python-debug': { fixture: 'Python', settings: () => ({ 'testelligent.python.interpreterPath': testPython() }), extensions: { match: /^ms-python\.(debugpy|python|vscode-pylance|vscode-python-envs)-/, needed: 'ms-python.debugpy' } },
 };
@@ -37,7 +39,7 @@ async function runSuite(name: string) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(process.env.TESTELLIGENT_TMP ?? os.tmpdir(), 'testelligent-')));
   const workspace = path.join(base, suite.fixture);
   const source = path.resolve(__dirname, '../../../test/fixtures', suite.fixture);
-  fs.cpSync(source, workspace, { recursive: true, filter: f => !/[\\/](bin|obj|build|target|\.gradle|TestResults|node_modules|test-results|__pycache__|\.pytest_cache)$/.test(f) });
+  fs.cpSync(source, workspace, { recursive: true, filter: f => !/[\\/](bin|obj|build|target|\.gradle|TestResults|node_modules|test-results|__pycache__|\.pytest_cache|\.build|\.swiftpm)$/.test(f) });
   if (suite.modules) fs.symlinkSync(path.join(suite.modules(), 'node_modules'), path.join(workspace, 'node_modules'), 'junction');
   const extensions = path.join(base, 'ext');
   fs.mkdirSync(extensions);
