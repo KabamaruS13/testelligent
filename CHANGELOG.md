@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Java and Kotlin, with Gradle and Maven: JUnit 4 and later, TestNG, kotlin.test and Kotest, with one result per set of parameters. Modules of one build run together.
 - Gherkin in Java and Kotlin: Cucumber-JVM scenarios.
