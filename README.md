@@ -1,6 +1,6 @@
 # Testelligent: Test Manager
 
-A Unit Tests window for .NET, Java, Kotlin, Python, JavaScript, TypeScript and Swift in VS Code, in the style of JetBrains Rider. It finds your tests, runs and debugs them, and shows the results in a tree with the output of each test beside it.
+A Unit Tests window for .NET, Java, Kotlin, Python, JavaScript, TypeScript, Swift and Go in VS Code, in the style of JetBrains Rider. It finds your tests, runs and debugs them, and shows the results in a tree with the output of each test beside it.
 
 ![The Unit Tests panel with a failed test, its output and environment variables](docs/screenshot.png)
 
@@ -12,6 +12,7 @@ A Unit Tests window for .NET, Java, Kotlin, Python, JavaScript, TypeScript and S
 | Python | pytest, unittest | behave, pytest-bdd |
 | JavaScript, TypeScript | Jest, Vitest, Mocha, Playwright Test | Cucumber.js |
 | Swift (packages) | XCTest, Swift Testing | CucumberSwift |
+| Go | `go test` (tests, examples, fuzz seeds), testify suites | godog |
 
 ## Features
 
@@ -62,9 +63,14 @@ For Swift:
 - A Swift package (`Package.swift`) and the Swift toolchain. Testelligent runs `swift test`. Tested with Swift 6.4 from Xcode 27.2 on macOS.
 - To **debug** tests, LLVM's [LLDB DAP](https://marketplace.visualstudio.com/items?itemName=llvm-vs-code-extensions.lldb-dap) extension. Debugging works on macOS with Xcode, which provides `lldb-dap`.
 
+For Go:
+
+- A Go module (`go.mod`) and Go 1.20 or later. Testelligent runs `go test -json`. Tested with Go 1.27, testify 1.12 and godog 0.16.
+- To **debug** tests, the Go team's [Go](https://marketplace.visualstudio.com/items?itemName=golang.go) extension, with a Delve that supports your Go version (the Go extension offers to install or update it). Tested with Delve 1.27.
+
 ## Using it
 
-Open a folder with test projects. For .NET, Testelligent looks for `.csproj` files that reference xUnit, NUnit, MSTest, Reqnroll or `Microsoft.NET.Test.Sdk`. For Java and Kotlin, it looks for Gradle and Maven modules with tests in `src/test` (or other `src/…Test` folders). For Python, it looks for test files, grouped by the closest folder with a `pyproject.toml`, `pytest.ini`, `setup.cfg`, `setup.py` or `tox.ini`, and for features with behave steps. For JavaScript and TypeScript, it looks for packages (`package.json`) that depend on one of the frameworks or have its config file; packages in a monorepo can share the one at the root. For Swift, it looks for packages with test targets, and for feature files in test targets that use CucumberSwift. Open the **Unit Tests** tab in the bottom panel (or run **Testelligent: Show Unit Tests**).
+Open a folder with test projects. For .NET, Testelligent looks for `.csproj` files that reference xUnit, NUnit, MSTest, Reqnroll or `Microsoft.NET.Test.Sdk`. For Java and Kotlin, it looks for Gradle and Maven modules with tests in `src/test` (or other `src/…Test` folders). For Python, it looks for test files, grouped by the closest folder with a `pyproject.toml`, `pytest.ini`, `setup.cfg`, `setup.py` or `tox.ini`, and for features with behave steps. For JavaScript and TypeScript, it looks for packages (`package.json`) that depend on one of the frameworks or have its config file; packages in a monorepo can share the one at the root. For Swift, it looks for packages with test targets, and for feature files in test targets that use CucumberSwift. For Go, it looks for modules (`go.mod`) and their `_test.go` files, and for the feature files of tests that run godog. Open the **Unit Tests** tab in the bottom panel (or run **Testelligent: Show Unit Tests**).
 
 In the tree:
 
@@ -97,7 +103,9 @@ Double-click a session tab to rename it.
 | `testelligent.java.gradleArguments`, `testelligent.java.mavenArguments` | `[]` | Extra arguments, such as `["--offline"]` or `["-Pfast"]`. |
 | `testelligent.swift.path` | empty | The `swift` command. Empty uses the one on your PATH. |
 | `testelligent.swift.testArguments` | `[]` | Extra arguments for `swift test`, such as `["--configuration", "release"]`. |
-| `testelligent.disabledLanguages` | `[]` | Languages to leave alone: `dotnet`, `java`, `python`, `javascript`, `swift`. |
+| `testelligent.go.path` | empty | The `go` command. Empty uses the one on your PATH. |
+| `testelligent.go.testArguments` | `[]` | Extra arguments for `go test`, such as `["-count=1"]`, `["-tags=integration"]` or `["-race"]`. Debugging passes on only `-tags`. |
+| `testelligent.disabledLanguages` | `[]` | Languages to leave alone: `dotnet`, `java`, `python`, `javascript`, `swift`, `go`. |
 | `testelligent.revealOnRun` | `true` | Show the Unit Tests panel when tests start. |
 | `testelligent.testingIntegration` | `true` | Also show tests in VS Code's Testing view and run icons in the editor. Turn this off if C# Dev Kit already shows them. |
 
@@ -114,6 +122,9 @@ Double-click a session tab to rename it.
 - Playwright tests that run in several browsers show one result per browser.
 - CucumberSwift support was tested with CucumberSwift 6.10, with both its runners: `CucumberSwift` (XCTest) and `CucumberSwiftTesting` (Swift Testing). Scenarios are chosen with CucumberSwift's `CUCUMBER_SCENARIOS` setting. Its XCTest runner cannot be combined with `swift test --filter`, so running scenarios of that runner also runs the package's other XCTest tests; only the chosen tests' results are shown. The reason a scenario was skipped is not in CucumberSwift's report, so it is not shown.
 - For Swift, Xcode projects (`.xcodeproj`) without a `Package.swift` are not supported; nor are tests that only run on iOS. Swift Testing tests with arguments show one result per set of arguments. What tests print shows in the Testelligent output, not per test, because Swift holds printed text back until the tests end. Running Swift tests was tested on macOS only; Linux should work but has not been tried, and debugging needs macOS.
+- For Go, tests are grouped by package, and testify suites show as classes with their test methods. Subtests started with `t.Run` (such as table-driven cases) show as one result each under their test. Running a single subtest runs its whole test. Go caches the results of packages whose tests passed, as it always does; add `-count=1` to `testelligent.go.testArguments` to run them every time.
+- A test that panics stops its package, so the tests after it in that package have no result. Files with build constraints (`//go:build`) are listed even when they would not be built; pass `-tags` in `testelligent.go.testArguments` to run them.
+- godog scenarios are listed when a test runs `godog.TestSuite` with `TestingT` set, as godog suggests; the feature paths are read from `Paths` when it is written out in the code, else `features`. godog runs each scenario as a subtest named after it, and Testelligent works out those names the way Go does. With `Randomize` or `Concurrency` in godog's options, scenarios with the same title may get each other's results. A scenario that skips itself shows as passed, because godog reports it to `go test` that way.
 - Reqnroll support was tested with Reqnroll 3.3 on xUnit, NUnit and MSTest. Feature files must use English Gherkin keywords; files with another `# language:` are skipped. SpecFlow projects are recognised and use the same naming, but have not been tested.
 - In NUnit projects, running one Scenario Outline also runs any other scenario in the same feature whose name starts with the same words, because of a limit in NUnit's test filter.
 - Projects set up to run with the new Microsoft.Testing.Platform mode of `dotnet test` are not supported yet. The usual VSTest setup is.

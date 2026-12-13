@@ -21,3 +21,7 @@ target/
 .kotlin/
 .build/
 .swiftpm/
+
+# Go debug builds
+debug.test
+__debug_bin*
