@@ -31,6 +31,20 @@ export async function run(): Promise<void> {
     assert.equal(model.state(chosen[3].id).results.length, 2);
   });
 
+  for (const p of ['Shop', 'Basket']) {
+    await step(`debugs a CucumberSwift scenario in ${p} and stops in its step definition`, async () => {
+      const file = path.join(root, p, `Tests/${p}Tests/Steps.swift`);
+      const line = await breakAt(file, 'numbers.append(try match.first');
+      stops.length = 0;
+      const t = model.allTests().find(x => x.project.startsWith(path.join(root, p) + '#') && x.method === 'Wrong sum')!;
+      const other = model.allTests().find(x => x.project.startsWith(path.join(root, p) + '#') && x.method === 'Add two numbers')!;
+      await runs.run({ refs: [{ kind: 'test', id: t.id }], debug: true, env: {} });
+      assert.deepEqual(stops.map(s => [path.basename(s.file), s.line]), [['Steps.swift', line]], model.state(t.id).note);
+      assert.equal(model.state(t.id).status, 'failed', model.state(t.id).note);
+      assert.equal(model.state(other.id).status, 'none', 'only the chosen scenario ran');
+    });
+  }
+
   await step('stopping a run ends its debug session', async () => {
     const t = find('works()');
     const before = model.state(t.id).finishedAt;

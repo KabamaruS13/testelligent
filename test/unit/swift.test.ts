@@ -69,11 +69,12 @@ import * as os from 'node:os';
 import type { RunContext } from '../../src/languages/adapter';
 import { stackLocations } from '../../src/links';
 import { caseLabel, TestModel, type TestInfo } from '../../src/model';
+import { exampleResultName } from '../../src/bdd/gherkin';
 import { compileErrors, findSwiftProjects, parseId, swiftAdapter, swiftFilters } from '../../src/swift/adapter';
 
 test('finds the package and parses Swift Testing ids', () => {
-  const [p] = findSwiftProjects(fixtures).projects;
-  assert.deepEqual([p.name, p.targets.map(t => path.relative(fixtures, t.dir))], ['Calculator', ['Calculator/Tests/CalculatorTests']]);
+  const projects = findSwiftProjects(fixtures).projects.map(p => [p.name, p.targets.map(t => `${path.relative(fixtures, t.dir)} ${t.cucumber ?? '-'}`)]);
+  assert.deepEqual(projects.sort(), [['Basket', ['Basket/Tests/BasketTests testing']], ['Calculator', ['Calculator/Tests/CalculatorTests -']], ['Shop', ['Shop/Tests/ShopTests xctest']]]);
   assert.deepEqual(parseId('M.S/N/works()/F.swift:33:10'), { target: 'M', types: ['S', 'N'], method: 'works()' });
   assert.deepEqual(parseId('M.free(a:)/F.swift:1:2'), { target: 'M', types: [], method: 'free(a:)' });
 });
@@ -93,7 +94,7 @@ test('reads both forms of compiler errors', () => {
 const skip = !!process.env.TESTELLIGENT_SKIP_SWIFT && 'TESTELLIGENT_SKIP_SWIFT is set';
 
 async function run(o: { env?: Record<string, string>; only?: (t: TestInfo) => boolean; dir?: string } = {}) {
-  const [project] = findSwiftProjects(o.dir ?? fixtures).projects;
+  const [project] = findSwiftProjects(o.dir ?? path.join(fixtures, 'Calculator')).projects;
   const scan = swiftAdapter.scan(project, { projectDirs: [], read: f => fs.readFileSync(f, 'utf8') });
   const model = new TestModel();
   model.setProject(project, scan.tests, scan.classes);
@@ -151,3 +152,85 @@ test('a test target that does not compile says so', { skip }, async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+import { cucumberResults, featureId, featureIdOfUri, scenarioList, scenarioStart } from '../../src/swift/cucumber';
+import { runPlan, type SwiftProject } from '../../src/swift/adapter';
+
+test('names features and scenarios as CucumberSwift does', () => {
+  assert.equal(featureId('/p/Tests/T', '/p/Tests/T/Features/Sub/A.feature'), 'Features/Sub/A.feature');
+  assert.equal(featureId('/p/Tests/T', '/p/Tests/T/Loose.feature'), 'Features/Loose.feature');
+  assert.equal(featureIdOfUri('file:///b/T.xctest/Contents/Resources/T_T.bundle/Contents/Resources/Features/A%20B.feature'), 'Features/A B.feature');
+  assert.equal(featureIdOfUri('file:///b/T.xctest/Features/A.feature'), 'Features/A.feature');
+  const lines = ['Feature: F', '', '  @slow', '  # why', '  @tag2', '  Scenario: S', '  Scenario: T'];
+  assert.equal(scenarioStart(lines, 5), 3);
+  assert.equal(scenarioStart(lines, 6), 7);
+});
+
+function cucumberProject(name: string) {
+  const [project] = findSwiftProjects(path.join(fixtures, name)).projects;
+  const scan = swiftAdapter.scan(project, { projectDirs: [], read: f => fs.readFileSync(f, 'utf8') });
+  const model = new TestModel();
+  model.setProject(project, scan.tests, scan.classes);
+  return { project, model, scan };
+}
+
+test('lists CucumberSwift scenarios with the ids it runs them by', () => {
+  for (const name of ['Shop', 'Basket']) {
+    const { project, model } = cucumberProject(name);
+    const scenarios = model.allTests().filter(t => t.bdd);
+    assert.deepEqual(scenarios.map(t => `${t.className}/${t.method} ${t.runId}`).filter(x => x.includes('Calculator')), [
+      `${name}Tests/Features.Calculator/Add two numbers Features/Calculator.feature:3`, `${name}Tests/Features.Calculator/Wrong sum Features/Calculator.feature:9`,
+      `${name}Tests/Features.Calculator/Add <a> and <b> Features/Calculator.feature:15`, `${name}Tests/Features.Calculator/Reads the environment Features/Calculator.feature:26`,
+      `${name}Tests/Features.Calculator/Not ready yet Features/Calculator.feature:29`]);
+    assert.equal(scenarioList(scenarios.filter(t => /Wrong|<a>/.test(t.method))), 'Features/Calculator.feature:9,Features/Calculator.feature:23,Features/Calculator.feature:24');
+    assert.match(project.framework ?? "", /CucumberSwift/);
+  }
+});
+
+test('plans runs around what each CucumberSwift runner can choose', () => {
+  const plan = (name: string, pick: (t: TestInfo) => boolean) => {
+    const { project, model } = cucumberProject(name);
+    const tests = model.allTests().filter(pick);
+    const p = runPlan(project as SwiftProject, { tests, selectors: model.selectors(project.path, tests), resultsDir: '/r' });
+    return [p.filters, p.extra, p.env, p.unfiltered];
+  };
+  const wrong = (t: TestInfo) => t.method === 'Wrong sum';
+  assert.deepEqual(plan('Basket', t => wrong(t) || t.method === 'plain()'), [['^BasketTests\\.plain\\(\\)', '^BasketTests\\.CucumberFeatures/'], [], { CUCUMBER_REPORT_PATH: '/r/cucumber.json', CUCUMBER_SCENARIOS: 'Features/Calculator.feature:9' }, false]);
+  assert.deepEqual(plan('Basket', t => t.method === 'plain()'), [['^BasketTests\\.plain\\(\\)'], [], { CUCUMBER_REPORT_PATH: '/r/cucumber.json', CUCUMBER_SCENARIOS: '' }, false]);
+  assert.deepEqual(plan('Shop', wrong), [[], ['--disable-swift-testing'], { CUCUMBER_REPORT_PATH: '/r/cucumber.json', CUCUMBER_SCENARIOS: 'Features/Calculator.feature:9' }, true]);
+  assert.deepEqual(plan('Shop', t => t.method === 'testPlain'), [['^ShopTests\\.PlainTests/'], [], { CUCUMBER_REPORT_PATH: '/r/cucumber.json', CUCUMBER_SCENARIOS: '' }, false]);
+});
+
+test('reads CucumberSwift reports', () => {
+  const { model } = cucumberProject('Shop');
+  const step = (line: number, status: string, error_message?: string) => ({ keyword: 'Then ', name: `step ${line}`, line, result: { status, duration: 2e6, ...(error_message ? { error_message } : {}) } });
+  const results = cucumberResults([{ uri: 'file:///x/ShopTests.xctest/Contents/Resources/Shop_ShopTests.bundle/Contents/Resources/Features/Calculator.feature', elements: [
+    { type: 'scenario', line: 9, steps: [step(11, 'passed'), step(13, 'failed', 'Expectation failed: result == expected (error)')] },
+    { type: 'scenario', line: 24, steps: [step(16, 'passed'), step(19, 'undefined')] },
+    { type: 'scenario', line: 29, steps: [step(30, 'skipped')] },
+    { type: 'scenario', line: 99, steps: [] },
+  ] }], model.allTests());
+  assert.deepEqual(results.map(r => [r.method, r.displayName, r.outcome, r.durationMs, r.message, r.stackTrace && path.relative(fixtures, r.stackTrace.slice(3))]), [
+    ['Wrong sum', 'Wrong sum', 'failed', 4, 'Expectation failed: result == expected\nStep: Then step 13', 'Shop/Tests/ShopTests/Features/Calculator.feature:13'],
+    ['Add <a> and <b>', exampleResultName('Add <a> and <b>', model.allTests().find(t => t.method === 'Add <a> and <b>')!.bdd!.examples[1]), 'failed', 4, 'No step definition matches: Then step 19', 'Shop/Tests/ShopTests/Features/Calculator.feature:19'],
+    ['Not ready yet', 'Not ready yet', 'skipped', 2, undefined, undefined],
+  ]);
+});
+
+const cucumberSkip = skip || (!!process.env.TESTELLIGENT_SKIP_CUCUMBER_SWIFT && 'TESTELLIGENT_SKIP_CUCUMBER_SWIFT is set');
+
+for (const name of ['Shop', 'Basket']) {
+  test(`runs ${name}: CucumberSwift scenarios, all and chosen`, { skip: cucumberSkip }, async () => {
+    const all = await run({ dir: path.join(fixtures, name), env: { TESTELLIGENT_SAMPLE: 'on' } });
+    assert.equal(all.r.problem, undefined, all.output);
+    const status = Object.fromEntries(all.model.allTests().map(t => [t.method, all.model.state(t.id).status]));
+    assert.deepEqual(status, {
+      [name === 'Shop' ? 'testPlain' : 'plain()']: 'passed', 'Add two numbers': 'passed', 'Wrong sum': 'failed', 'Add <a> and <b>': 'failed', 'Reads the environment': 'passed',
+      'Not ready yet': 'skipped', 'Deep one': 'passed', ...(name === 'Basket' ? { Outside: 'passed' } : {}),
+    }, all.output);
+    assert.deepEqual(all.cases('Add <a> and <b>').sort(), ['a: 1, b: 2, sum: 3 passed', 'a: 2, b: 2, sum: 5 failed']);
+    assert.deepEqual(stackLocations(all.first('Wrong sum').stackTrace!).map(l => [path.relative(fixtures, l.file), l.line]), [[`${name}/Tests/${name}Tests/Features/Calculator.feature`, 13]]);
+    const chosen = await run({ dir: path.join(fixtures, name), only: t => t.method === 'Wrong sum' || t.method === 'Deep one' });
+    assert.deepEqual(chosen.r.results.map(x => x.method).sort(), ['Deep one', 'Wrong sum'], chosen.output);
+  });
+}

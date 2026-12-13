@@ -11,7 +11,7 @@ A Unit Tests window for .NET, Java, Kotlin, Python, JavaScript, TypeScript and S
 | Kotlin | JUnit, kotlin.test, Kotest | Cucumber-JVM |
 | Python | pytest, unittest | behave, pytest-bdd |
 | JavaScript, TypeScript | Jest, Vitest, Mocha, Playwright Test | Cucumber.js |
-| Swift (packages) | XCTest, Swift Testing | not yet |
+| Swift (packages) | XCTest, Swift Testing | CucumberSwift |
 
 ## Features
 
@@ -64,7 +64,7 @@ For Swift:
 
 ## Using it
 
-Open a folder with test projects. For .NET, Testelligent looks for `.csproj` files that reference xUnit, NUnit, MSTest, Reqnroll or `Microsoft.NET.Test.Sdk`. For Java and Kotlin, it looks for Gradle and Maven modules with tests in `src/test` (or other `src/…Test` folders). For Python, it looks for test files, grouped by the closest folder with a `pyproject.toml`, `pytest.ini`, `setup.cfg`, `setup.py` or `tox.ini`, and for features with behave steps. For JavaScript and TypeScript, it looks for packages (`package.json`) that depend on one of the frameworks or have its config file; packages in a monorepo can share the one at the root. For Swift, it looks for packages with test targets. Open the **Unit Tests** tab in the bottom panel (or run **Testelligent: Show Unit Tests**).
+Open a folder with test projects. For .NET, Testelligent looks for `.csproj` files that reference xUnit, NUnit, MSTest, Reqnroll or `Microsoft.NET.Test.Sdk`. For Java and Kotlin, it looks for Gradle and Maven modules with tests in `src/test` (or other `src/…Test` folders). For Python, it looks for test files, grouped by the closest folder with a `pyproject.toml`, `pytest.ini`, `setup.cfg`, `setup.py` or `tox.ini`, and for features with behave steps. For JavaScript and TypeScript, it looks for packages (`package.json`) that depend on one of the frameworks or have its config file; packages in a monorepo can share the one at the root. For Swift, it looks for packages with test targets, and for feature files in test targets that use CucumberSwift. Open the **Unit Tests** tab in the bottom panel (or run **Testelligent: Show Unit Tests**).
 
 In the tree:
 
@@ -112,6 +112,7 @@ Double-click a session tab to rename it.
 - Android's local unit tests use the `testDebugUnitTest` task; this has not been tested.
 - For JavaScript and TypeScript, tests made inside helper functions and tests with computed names get their final names after the first run. Test file patterns are read from the config when they are written out there; patterns built in code fall back to the framework's defaults. Yarn Plug'n'Play, which has no `node_modules`, is not supported yet.
 - Playwright tests that run in several browsers show one result per browser.
+- CucumberSwift support was tested with CucumberSwift 6.10, with both its runners: `CucumberSwift` (XCTest) and `CucumberSwiftTesting` (Swift Testing). Scenarios are chosen with CucumberSwift's `CUCUMBER_SCENARIOS` setting. Its XCTest runner cannot be combined with `swift test --filter`, so running scenarios of that runner also runs the package's other XCTest tests; only the chosen tests' results are shown. The reason a scenario was skipped is not in CucumberSwift's report, so it is not shown.
 - For Swift, Xcode projects (`.xcodeproj`) without a `Package.swift` are not supported; nor are tests that only run on iOS. Swift Testing tests with arguments show one result per set of arguments. What tests print shows in the Testelligent output, not per test, because Swift holds printed text back until the tests end. Running Swift tests was tested on macOS only; Linux should work but has not been tried, and debugging needs macOS.
 - Reqnroll support was tested with Reqnroll 3.3 on xUnit, NUnit and MSTest. Feature files must use English Gherkin keywords; files with another `# language:` are skipped. SpecFlow projects are recognised and use the same naming, but have not been tested.
 - In NUnit projects, running one Scenario Outline also runs any other scenario in the same feature whose name starts with the same words, because of a limit in NUnit's test filter.

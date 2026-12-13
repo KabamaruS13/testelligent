@@ -7,16 +7,16 @@ import { openAt, start, until } from '../helpers/editor';
 export async function run(): Promise<void> {
   const { model, sessions, runs, root, step, finished, errors } = await start();
   const tests = path.join(root, 'Calculator/Tests/CalculatorTests');
-  const find = (name: string) => {
-    const t = model.allTests().find(x => (x.title ?? x.method) === name || x.method === name);
+  const find = (name: string, project = 'Calculator') => {
+    const t = model.allTests().find(x => x.project.startsWith(path.join(root, project) + '#') && ((x.title ?? x.method) === name || x.method === name));
     assert.ok(t, name);
     return t;
   };
-  const status = (name: string) => model.state(find(name).id).status;
+  const status = (name: string, project?: string) => model.state(find(name, project).id).status;
 
   await step('finds the XCTest and Swift Testing tests of the package', async () => {
-    assert.deepEqual([...model.projects.values()].map(p => `${p.name}:${p.framework}`), ['Calculator:Swift Testing, XCTest']);
-    assert.equal(model.allTests().length, 11);
+    assert.deepEqual([...model.projects.values()].map(p => `${p.name}:${p.framework}`).sort(), ['Basket:CucumberSwift, Swift Testing', 'Calculator:Swift Testing, XCTest', 'Shop:CucumberSwift, XCTest']);
+    assert.equal(model.allTests().length, 11 + 8 + 7);
     assert.equal(find('Adds many').method, 'addsMany(a:b:sum:)');
   });
 
@@ -30,6 +30,12 @@ export async function run(): Promise<void> {
     assert.equal(status('Adds many'), 'failed');
     assert.equal(status('skipped()'), 'skipped');
     assert.equal(model.state(find('Adds many').id).results.length, 2);
+    for (const p of ['Shop', 'Basket']) {
+      assert.equal(status('Add two numbers', p), 'passed', p);
+      assert.equal(status('Wrong sum', p), 'failed', p);
+      assert.equal(status('Not ready yet', p), 'skipped', p);
+      assert.equal(model.state(find('Add <a> and <b>', p).id).results.length, 2, p);
+    }
   });
 
   await step('environment variables reach both frameworks when rerunning failed tests', async () => {
@@ -37,10 +43,32 @@ export async function run(): Promise<void> {
     const before = model.state(find('adds()').id).finishedAt;
     await vscode.commands.executeCommand('testelligent.rerunFailed');
     await finished();
+    for (const p of ['Shop', 'Basket']) assert.equal(status('Reads the environment', p), 'passed', p);
     assert.equal(status('testReadsEnvironment'), 'passed');
     assert.equal(status('readsEnvironment()'), 'passed');
     assert.equal(model.state(find('adds()').id).finishedAt, before, 'passed tests did not run again');
   });
+
+  for (const p of ['Shop', 'Basket']) {
+    await step(`runs the scenario and the example row at the cursor in ${p}`, async () => {
+      const feature = path.join(root, p, `Tests/${p}Tests/Features/Calculator.feature`);
+      const plain = model.state(find(p === 'Shop' ? 'testPlain' : 'plain()', p).id).finishedAt;
+      const other = model.state(find('Add two numbers', p).id).finishedAt;
+      await openAt(feature, 'Scenario: Wrong sum');
+      await vscode.commands.executeCommand('testelligent.runContext');
+      await finished();
+      assert.equal(sessions.active?.name, 'Wrong sum');
+      assert.equal(status('Wrong sum', p), 'failed');
+      assert.match(model.state(find('Wrong sum', p).id).results[0].message!, /Step: Then the result is 9/);
+      const outline = model.state(find('Add <a> and <b>', p).id).finishedAt!;
+      await openAt(feature, '| 2 | 2 | 5');
+      await vscode.commands.executeCommand('testelligent.runContext');
+      await finished();
+      assert.ok(model.state(find('Add <a> and <b>', p).id).finishedAt! > outline);
+      assert.equal(model.state(find('Add two numbers', p).id).finishedAt, other, 'other scenarios did not run');
+      assert.equal(model.state(find(p === 'Shop' ? 'testPlain' : 'plain()', p).id).finishedAt, plain, 'other tests keep their results');
+    });
+  }
 
   await step('runs the test and the suite at the cursor', async () => {
     await openAt(path.join(tests, 'XCTestTests.swift'), 'func testAdds');
