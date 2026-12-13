@@ -10,6 +10,8 @@
 - Gherkin in JavaScript: Cucumber.js scenarios.
 - Swift packages: XCTest and Swift Testing, with tags as categories and one result per set of arguments. Debugging uses LLDB DAP.
 - Gherkin in Swift: CucumberSwift scenarios, with its XCTest runner or its Swift Testing runner.
+- Go: `go test` tests, examples and fuzz seeds, testify suites as classes, and one result per subtest. Debugging uses the Go extension.
+- Gherkin in Go: godog scenarios.
 - One run can mix languages.
 - New settings to pick the Python interpreter and framework and the Node.js command, pass extra arguments, and switch a language off.
 

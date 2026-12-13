@@ -24,6 +24,8 @@ const suites: Record<string, Suite> = {
   'javascript-debug': { fixture: 'JavaScript', modules: javascriptSamples },
   swift: { fixture: 'Swift' },
   'swift-debug': { fixture: 'Swift', extensions: { match: /^llvm-vs-code-extensions\.lldb-dap-/, needed: 'llvm-vs-code-extensions.lldb-dap' } },
+  go: { fixture: 'Go' },
+  'go-debug': { fixture: 'Go', settings: () => ({ 'go.useLanguageServer': false, 'go.toolsManagement.checkForUpdates': 'off', 'go.survey.prompt': false }), extensions: { match: /^golang\.go-/, needed: 'golang.go' } },
   python: { fixture: 'Python', settings: () => ({ 'testelligent.python.interpreterPath': testPython() }) },
   'python-debug': { fixture: 'Python', settings: () => ({ 'testelligent.python.interpreterPath': testPython() }), extensions: { match: /^ms-python\.(debugpy|python|vscode-pylance|vscode-python-envs)-/, needed: 'ms-python.debugpy' } },
 };
