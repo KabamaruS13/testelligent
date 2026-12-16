@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { openAt, start, until } from '../helpers/editor';
 
 export async function run(): Promise<void> {
-  const { model, sessions, runs, root, step, finished, errors } = await start();
+  const { model, sessions, runs, root, step, finished, errors, discoveryPanel } = await start();
   const find = (app: string, name: string) => {
     const t = model.allTests().find(x => x.project.startsWith(path.join(root, app)) && (x.title ?? x.method) === name);
     assert.ok(t, `${name} in ${app}`);
@@ -77,6 +77,22 @@ export async function run(): Promise<void> {
     fs.writeFileSync(path.join(app, 'playwright.smoke.config.js'), "module.exports = { testDir: './smoke', testMatch: '*.js' };\n");
     const t = await until('the smoke test', () => model.allTests().find(x => x.method === 'is up'));
     assert.equal(model.projects.get(t.project)?.name, 'playwright-app (playwright: smoke)');
+  });
+
+  await step('explains a missing file, and follows when the config changes', async () => {
+    const config = path.join(root, 'playwright-app/playwright.smoke.config.js');
+    const file = path.join(root, 'playwright-app/smoke/down.check.js');
+    fs.writeFileSync(config, "module.exports = { testDir: './smoke', testMatch: 'up.js' };\n");
+    fs.writeFileSync(file, "const { test } = require('../integration/fixtures');\ntest('is down', () => {});\n");
+    await vscode.commands.executeCommand('testelligent.explainFile', vscode.Uri.file(file));
+    await until('the page', () => vscode.window.tabGroups.activeTabGroup.activeTab?.label === 'Test Discovery');
+    await until('its script', () => discoveryPanel.loaded);
+    await until('the reason', () => /playwright\.smoke\.config\.js takes files named up\.js/.test(discoveryPanel.state().file?.summary ?? ''));
+    fs.writeFileSync(config, "module.exports = { testDir: './smoke', testMatch: '*.js' };\n");
+    await until('the answer to change', () => discoveryPanel.state().file?.summary === 'Its test is listed under playwright-app (playwright: smoke).');
+    const all = discoveryPanel.state().report.languages.flatMap(l => l.projects);
+    assert.equal(all.reduce((n, p) => n + p.tests, 0), model.allTests().length);
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
   });
 
   await step('runs through VS Code\'s Testing API', async () => {

@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { byDefault, config, type Rule } from '../languages/explain';
 import { listFiles } from '../languages/files';
 import type { Framework } from './csharp';
 
@@ -14,6 +15,7 @@ export interface TestProject {
   rootNamespace: string;
   /** Set for Reqnroll and SpecFlow projects, whose scenarios in `.feature` files become tests. */
   bdd?: 'reqnroll' | 'specflow';
+  rules?: Rule[];
 }
 
 export const skippedDirs = new Set(['bin', 'obj', 'node_modules', '.git', '.vs', '.idea', '.vscode', 'TestResults', 'packages']);
@@ -48,7 +50,12 @@ export function readTestProject(file: string): TestProject | undefined {
   if (!isTest) return undefined;
   const name = path.basename(file, '.csproj');
   const rootNamespace = /<RootNamespace>\s*([^<]+?)\s*<\/RootNamespace>/i.exec(xml)?.[1] ?? name.replace(/ /g, '_');
-  return { path: file, name, dir: path.dirname(file), framework, rootNamespace, ...(bdd ? { bdd } : {}) };
+  const rules: Rule[] = [
+    { name: 'Framework', values: [framework ? { xunit: 'xUnit', nunit: 'NUnit', mstest: 'MSTest' }[framework] : 'Not known from the project file'], source: config(file) },
+    { name: 'Test files', values: bdd ? ['**/*.cs', '**/*.feature'] : ['**/*.cs'], source: byDefault('.NET') },
+    ...(bdd ? [{ name: 'Gherkin', values: [bdd === 'reqnroll' ? 'Reqnroll' : 'SpecFlow'], source: config(file) }] : []),
+  ];
+  return { path: file, name, dir: path.dirname(file), framework, rootNamespace, rules, ...(bdd ? { bdd } : {}) };
 }
 
 /**

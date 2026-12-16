@@ -2,13 +2,13 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { featureGroup, featureReader, ScenarioLines, slashes } from '../bdd/features';
+import { checkFeature, featureGroup, featureReader, ScenarioLines, slashes } from '../bdd/features';
 import type { LanguageAdapter, RunContext, RunOutcome, ScanContext, ScanOutput } from '../languages/adapter';
 import { children, child, parseXml } from '../languages/xml';
 import { ReportTail, runProcess } from '../languages/process';
 import { classNameOf, type TestInfo } from '../model';
 import type { Outcome, TestResult } from '../results';
-import { buildCommand, findJvmProjects, isJvmProjectFile, skippedDirs, type JvmProject } from './projects';
+import { buildCommand, explainJvmFile, findJvmProjects, isJvmProjectFile, skippedDirs, type JvmProject } from './projects';
 import { scanJvm, type JvmScan } from './scan';
 
 /** A class that runs feature files. */
@@ -435,7 +435,21 @@ export const jvmAdapter: LanguageAdapter<JvmProject> = {
   filesDecideProjects: true,
   debugger: { extension: 'vscjava.vscode-java-debug', name: 'Debugger for Java', needs: [{ extension: 'redhat.java', name: 'Language Support for Java' }] },
 
-  findProjects: root => findJvmProjects(root),
+  findProjects: (root, settings) => findJvmProjects(root, settings),
+  extensions: ['.java', '.kt', '.groovy', '.scala', '.feature'],
+  explain: (file, checks, c) => {
+    if (/\.(groovy|scala)$/.test(file)) { checks.no('Only Java and Kotlin tests are supported.'); return; }
+    const p = explainJvmFile(file, checks, c.root, c.projects);
+    if (!p) return;
+    if (file.endsWith('.feature')) {
+      if (!known.has(p.path)) scanJvmProject(p, c);
+      if (!known.get(p.path)!.runners.length) { checks.no('No class of the module runs Cucumber.', 'Add one with @Suite and @IncludeEngines("cucumber"), or with @RunWith(Cucumber.class).'); return; }
+      checks.yes('A class of the module runs Cucumber.');
+      if (!checkFeature(file, checks, c.read)) return;
+    }
+    checks.project = p.path;
+  },
+  testsLookLike: 'methods marked @Test, @ParameterizedTest or similar, or a Kotest spec, in a class that is not abstract.',
   scan: scanJvmProject,
   run: async (project, context) => (await runBuild([{ project, context }]))[0],
   // Starting a build is slow, and two builds in one folder get in each other's way.

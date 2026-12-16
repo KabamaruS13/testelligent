@@ -24,6 +24,7 @@ A Unit Tests window for .NET, Java, Kotlin, Python, JavaScript, TypeScript, Swif
 - **Filter, search and group.** Show only failed, passed, ignored or not-run tests (Alt+click a count to show only that kind). Search by name or category. Group by projects and namespaces, namespaces, categories, outcome, or a flat list.
 - **In the editor.** Run icons beside each test and class, coloured by the last result, and **Run Unit Tests** / **Debug Unit Tests** in the editor's right-click menu run the test, class or file at the cursor. Results go stale (dimmed) when you change a file.
 - **Gherkin scenarios.** Scenarios in `.feature` files are listed under their feature, by title, before any build. Each row of a Scenario Outline's examples is its own result, and tags become categories. Feature files get run icons on their `Feature:` and `Scenario:` lines, and a failure is shown at the scenario.
+- **Test discovery.** See what was found in each project, which rules decided it and where they come from: your config, the tool's default or a setting. Pick any file to see why its tests are or are not listed.
 - **VS Code's Testing view.** Tests also appear there, so the built-in test commands and shortcuts work too.
 
 ![Run icons beside tests in the editor](docs/editor.png)
@@ -108,6 +109,12 @@ Double-click a session tab to rename it.
 | `testelligent.disabledLanguages` | `[]` | Languages to leave alone: `dotnet`, `java`, `python`, `javascript`, `swift`, `go`. |
 | `testelligent.revealOnRun` | `true` | Show the Unit Tests panel when tests start. |
 | `testelligent.testingIntegration` | `true` | Also show tests in VS Code's Testing view and run icons in the editor. Turn this off if C# Dev Kit already shows them. |
+
+## If a test is missing
+
+Run **Testelligent: Show Test Discovery** (also the magnifying glass in the Unit Tests toolbar), then **Choose a File**. Or right-click the file in VS Code's Explorer and pick **Explain Test Discovery for File**. The page goes through what decides whether the file is read for tests and stops at the reason it is not, such as a file name that does not match your Jest config, with a link to the config. It updates when you change the config.
+
+The page only shows the rules. To change them, edit the config it links to.
 
 ## Good to know
 

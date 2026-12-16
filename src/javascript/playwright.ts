@@ -185,6 +185,12 @@ export interface PlaywrightConfig {
   label: string;
   /** How closely the config describes a file it takes, or undefined if it does not take it. */
   claim(file: string): Claim | undefined;
+  /** Why it does not take a file. */
+  refusal(file: string): string;
+  folders: string[];
+  /** Its patterns as written, or undefined for Playwright's own. */
+  testMatch?: string[];
+  testIgnore?: string[];
 }
 
 export interface Claim {
@@ -195,6 +201,9 @@ export interface Claim {
   /** The config names neither a folder nor a pattern, so it takes every file that looks like a test. */
   weak: boolean;
 }
+
+/** Patterns as people wrote them. */
+const written = (v: Value): string[] => (Array.isArray(v) ? v : [v]).filter(p => typeof p === 'string' || p instanceof RegExp).map(String);
 
 const testName = /(test|spec)\.[cm]?[jt]sx?$/;
 
@@ -208,15 +217,30 @@ export function readPlaywrightConfig(file: string): PlaywrightConfig {
   const projects = (listed.length ? listed : [{}]).map((p: Fields) => {
     const first = (key: string) => [p[key], config[key]].find(v => v !== undefined && v !== unknown);
     const testDir = first('testDir');
-    return { dir: typeof testDir === 'string' ? path.resolve(dir, testDir) : dir, named: typeof testDir === 'string', match: patterns(first('testMatch')), ignore: patterns(first('testIgnore')) };
+    return { dir: typeof testDir === 'string' ? path.resolve(dir, testDir) : dir, named: typeof testDir === 'string', match: patterns(first('testMatch')), ignore: patterns(first('testIgnore')), matchText: written(first('testMatch')), ignoreText: written(first('testIgnore')) };
   });
   const name = path.basename(file);
+  const inside = (p: typeof projects[number], f: string) => f.startsWith(p.dir.endsWith(path.sep) ? p.dir : p.dir + path.sep);
+  const unique = (list: string[]) => [...new Set(list)];
+  const own = unique(projects.flatMap(p => (p.match ? p.matchText : [])));
+  const ignored = unique(projects.flatMap(p => p.ignoreText));
   return {
+    folders: unique(projects.map(p => p.dir)),
+    ...(own.length ? { testMatch: [...own, ...(projects.some(p => !p.match) ? ['*.test.*', '*.spec.*'] : [])] } : {}),
+    ...(ignored.length ? { testIgnore: ignored } : {}),
+    refusal(f) {
+      const full = f.split(path.sep).join('/');
+      const here = projects.filter(p => inside(p, f));
+      if (!here.length) return `is for tests in ${unique(projects.map(p => path.relative(dir, p.dir).split(path.sep).join('/') || '.')).join(', ')}`;
+      const left = here.find(p => (p.match ? p.match(full) : testName.test(full)) && p.ignore?.(full));
+      if (left) return `leaves it out with testIgnore (${left.ignoreText.join(', ')})`;
+      return `takes files named ${unique(here.flatMap(p => (p.match ? p.matchText : ['*.test.*', '*.spec.*']))).join(', ')}`;
+    },
     file, standard: standard.test(name),
     label: name.replace(/\.[cm]?[jt]s$/, '').replace(/^playwright[.\-_]?/, '').replace(/(^|\.)config(?=\.|$)/, '').replace(/^\./, ''),
     claim(f) {
       const full = f.split(path.sep).join('/');
-      const takes = projects.filter(p => f.startsWith(p.dir.endsWith(path.sep) ? p.dir : p.dir + path.sep) && (p.match ? p.match(full) : testName.test(full)) && !p.ignore?.(full));
+      const takes = projects.filter(p => inside(p, f) && (p.match ? p.match(full) : testName.test(full)) && !p.ignore?.(full));
       if (!takes.length) return undefined;
       const closest = takes.reduce((a, b) => (b.dir.length > a.dir.length ? b : a));
       return { dir: closest.dir, matched: takes.some(p => p.match), weak: takes.every(p => !p.match && !p.named) };

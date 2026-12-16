@@ -151,6 +151,7 @@
       button('expand-all', 'Expand All', () => expandAll(true)),
       button('collapse-all', 'Collapse All', () => expandAll(false)),
       button('refresh', 'Find Tests Again', () => send({ type: 'refresh' })),
+      button('search-fuzzy', 'Test Discovery: What Was Found and Why', () => send({ type: 'showDiscovery' })),
       button('output', 'Show Run Output', () => send({ type: 'showOutput' })),
     ].filter(Boolean));
   }
@@ -429,7 +430,7 @@
     if (state.noProjects) text = 'No test projects found. Testelligent looks for .NET projects (xUnit, NUnit, MSTest, Reqnroll), Gradle and Maven modules (JUnit, TestNG, Kotest, Cucumber), Python tests (pytest, unittest, behave), npm packages that use Jest, Vitest, Mocha, Playwright Test or Cucumber.js, Swift packages (XCTest, Swift Testing) and Go modules (go test, testify, godog).';
     else if (state.sessionEmpty) text = 'This session is empty. Run tests from the Explorer tab or the editor, or use "Append to Session" on tests in the Explorer.';
     else if (!state.tree.length) text = state.search ? `No tests match "${state.search}".` : 'No tests match the filter.';
-    empty.textContent = text;
+    empty.replaceChildren(text, ...(state.noProjects ? [h('p', {}, [h('a', { class: 'link', href: '#', role: 'button', text: 'Show why a file is not found', onClick: (e) => { e.preventDefault(); send({ type: 'showDiscovery' }); } })])] : []));
     empty.hidden = !text;
     main.classList.toggle('no-tree', !!text && (state.noProjects || state.sessionEmpty));
   }

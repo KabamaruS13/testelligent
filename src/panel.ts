@@ -61,7 +61,7 @@ export class UnitTestsPanel implements vscode.WebviewViewProvider, vscode.Dispos
     this.view = view;
     const media = vscode.Uri.joinPath(this.deps.extensionUri, 'media');
     view.webview.options = { enableScripts: true, localResourceRoots: [media] };
-    view.webview.html = this.html(view.webview, media);
+    view.webview.html = webviewHtml(view.webview, media, 'panel', 'Unit Tests');
     this.disposables.push(
       view.webview.onDidReceiveMessage(m => this.receive(m).catch(e => vscode.window.showErrorMessage(`Testelligent: ${(e as Error).message}`))),
       view.onDidChangeVisibility(() => { if (view.visible) this.schedule(0); }),
@@ -268,6 +268,7 @@ export class UnitTestsPanel implements vscode.WebviewViewProvider, vscode.Dispos
         break;
       }
       case 'copy': await vscode.env.clipboard.writeText(String(m.text ?? '')); break;
+      case 'showDiscovery': await vscode.commands.executeCommand('testelligent.showDiscovery'); break;
       case 'showOutput': await vscode.commands.executeCommand('testelligent.showOutput'); break;
     }
   }
@@ -306,21 +307,21 @@ export class UnitTestsPanel implements vscode.WebviewViewProvider, vscode.Dispos
     if (pick.id) { sessions.append(pick.id, refs); sessions.activate(pick.id); }
     else sessions.create(undefined, refs);
   }
+}
 
-  private html(webview: vscode.Webview, media: vscode.Uri): string {
-    const nonce = Array.from({ length: 24 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
-    const uri = (f: string) => webview.asWebviewUri(vscode.Uri.joinPath(media, f)).toString();
-    const codicons = vscode.Uri.joinPath(media, 'codicon.css');
-    const hasCodicons = fs.existsSync(codicons.fsPath);
-    return `<!DOCTYPE html>
+/** The page around `media/<name>.js` and `media/<name>.css`. */
+export function webviewHtml(webview: vscode.Webview, media: vscode.Uri, name: string, title: string): string {
+  const nonce = Array.from({ length: 24 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
+  const uri = (f: string) => webview.asWebviewUri(vscode.Uri.joinPath(media, f)).toString();
+  const hasCodicons = fs.existsSync(vscode.Uri.joinPath(media, 'codicon.css').fsPath);
+  return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; font-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 ${hasCodicons ? `<link rel="stylesheet" href="${uri('codicon.css')}">` : ''}
-<link rel="stylesheet" href="${uri('panel.css')}">
-<title>Unit Tests</title></head>
-<body><div id="app"></div><script nonce="${nonce}" src="${uri('panel.js')}"></script></body></html>`;
-  }
+<link rel="stylesheet" href="${uri(`${name}.css`)}">
+<title>${title}</title></head>
+<body><div id="app"></div><script nonce="${nonce}" src="${uri(`${name}.js`)}"></script></body></html>`;
 }
 
 export function formatMs(ms: number): string {
@@ -331,7 +332,7 @@ export function formatMs(ms: number): string {
   return `${m} min ${Math.round((ms % 60_000) / 1000)} s`;
 }
 
-async function openFile(file: string, line: number, column = 0): Promise<void> {
+export async function openFile(file: string, line: number, column = 0): Promise<void> {
   if (!path.isAbsolute(file) || !fs.existsSync(file)) {
     void vscode.window.showWarningMessage(`Testelligent: cannot find ${file}.`);
     return;

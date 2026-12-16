@@ -2,6 +2,7 @@
 
 import * as path from 'node:path';
 import type { ScanContext, ScanOutput } from '../languages/adapter';
+import type { Checks } from '../languages/explain';
 import { classNameOf, type SourceTest, type TestInfo } from '../model';
 import { exampleResultName, parseFeature, type Feature, type Scenario } from './gherkin';
 
@@ -18,6 +19,14 @@ export function featureReader(context: ScanContext, notes: string[]): (file: str
     known.set(file, f);
     return f;
   };
+}
+
+/** Whether a feature file can be read at all. */
+export function checkFeature(file: string, checks: Checks, read: (file: string) => string): boolean {
+  let f: Feature | undefined;
+  try { f = parseFeature(read(file)); } catch { return checks.no('The file cannot be read.'); }
+  if (f?.language) return checks.no(`It is written in another language (# language: ${f.language}).`, 'Testelligent reads only English Gherkin keywords.');
+  return f ? true : checks.no('It has no Feature: line.');
 }
 
 /** A feature as a class in the folder its file is in, and a way to make tests of its scenarios. */

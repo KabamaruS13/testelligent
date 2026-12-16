@@ -2,6 +2,7 @@
 
 import type { ClassLocation, ProjectInfo, SourceTest, TestInfo } from '../model';
 import type { LiveResult, TestResult } from '../results';
+import type { Checks, Rule } from './explain';
 
 /** Part of a project to run. */
 export type Selector =
@@ -14,6 +15,8 @@ export interface SourceProject extends ProjectInfo {
   dir: string;
   /** The workspace folder it was found in. */
   root?: string;
+  /** What made it a test project and decides which of its files hold tests, for people. */
+  rules?: Rule[];
 }
 
 export interface ScanOutput {
@@ -28,6 +31,13 @@ export interface ScanContext {
   projectDirs: readonly string[];
   /** Reads a file, preferring unsaved editor contents. Throws if it cannot. */
   read(file: string): string;
+}
+
+export interface ExplainContext<P extends SourceProject = SourceProject> extends ScanContext {
+  /** The workspace folder that holds the file. */
+  root: string;
+  projects: readonly P[];
+  settings: Settings;
 }
 
 /** Reads `testelligent.<key>` from the settings. */
@@ -100,6 +110,12 @@ export interface LanguageAdapter<P extends SourceProject = SourceProject> {
   /** Finds the language's projects under a workspace folder. */
   findProjects(root: string, settings: Settings): { projects: P[]; projectDirs: string[] };
   scan(project: P, context: ScanContext): ScanOutput;
+  /** Endings of files the language can have something to say about, such as `.js`. */
+  extensions: readonly string[];
+  /** Goes through what decides whether a file is read for tests, with the same code that finds them. */
+  explain(file: string, checks: Checks, context: ExplainContext<P>): void;
+  /** What a file must hold to show up, when it is read but nothing was found in it. */
+  testsLookLike: string;
   /** Leave out for languages without a separate build step. Builds run one at a time. */
   build?(project: P, context: ProcessContext): Promise<BuildOutcome>;
   run(project: P, context: RunContext): Promise<RunOutcome>;

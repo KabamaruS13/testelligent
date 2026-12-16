@@ -171,6 +171,17 @@
         "icon": "$(add)"
       },
       {
+        "command": "testelligent.showDiscovery",
+        "title": "Show Test Discovery",
+        "category": "Testelligent",
+        "icon": "$(search-fuzzy)"
+      },
+      {
+        "command": "testelligent.explainFile",
+        "title": "Explain Test Discovery for File",
+        "category": "Testelligent"
+      },
+      {
         "command": "testelligent.showOutput",
         "title": "Show Test Output",
         "category": "Testelligent",
@@ -239,6 +250,18 @@
           "command": "testelligent.showOutput",
           "when": "view == testelligent.unitTests",
           "group": "2_other@2"
+        },
+        {
+          "command": "testelligent.showDiscovery",
+          "when": "view == testelligent.unitTests",
+          "group": "2_other@3"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "testelligent.explainFile",
+          "when": "!explorerResourceIsFolder && resourceExtname =~ /^\\.(cs|fs|vb|feature|java|kt|groovy|scala|py|[cm]?[jt]s|[jt]sx|swift|go)$/",
+          "group": "7_modification@90"
         }
       ]
     },
