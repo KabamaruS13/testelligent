@@ -4,6 +4,7 @@ import { slashes } from '../bdd/features';
 import type { SourceProject } from '../languages/adapter';
 import { listFiles } from '../languages/files';
 import { globToRegExp } from '../languages/globs';
+import { configFor, playwrightConfig, readPlaywrightConfig, type PlaywrightConfig } from './playwright';
 
 export type JsFramework = 'jest' | 'vitest' | 'mocha' | 'playwright' | 'cucumber';
 
@@ -11,6 +12,8 @@ export interface JsProject extends SourceProject {
   framework: JsFramework;
   /** The project's test files, or its feature files for Cucumber. */
   files: string[];
+  /** Playwright: the config to name in runs, relative to the folder, when it is not the one Playwright finds by itself. */
+  config?: string;
 }
 
 export const skippedDirs = new Set(['node_modules', 'bower_components', 'dist', 'build', 'out', 'coverage', 'test-results', 'playwright-report', 'bin', 'obj', 'target', 'venv', '__pycache__']);
@@ -22,7 +25,7 @@ const configs: Record<JsFramework, RegExp> = {
   jest: /^jest\.config\.([cm]?[jt]s|json)$/,
   vitest: /^(vitest\.(config|workspace|projects)\.[cm]?[jt]s)$/,
   mocha: /^\.mocharc\.([cm]?js|json|jsonc|ya?ml)$/,
-  playwright: /^playwright\.config\.[cm]?[jt]s$/,
+  playwright: playwrightConfig,
   cucumber: /^cucumber\.([cm]?js|json|ya?ml)$/,
 };
 const isConfig = (name: string) => Object.values(configs).some(r => r.test(name));
@@ -85,6 +88,9 @@ function importedFramework(text: string): JsFramework | 'other' | undefined {
   return from('node:test') || from('bun:test') || from('cypress') ? 'other' : undefined;
 }
 
+/** Playwright has no global `test`, so its files import or require one, perhaps from fixtures of the project. */
+const bindsTest = (text: string) => /\bimport\b[^;'"]*\btest\b[^;'"]*\bfrom\b/.test(text) || /\btest\b[^;=]*=\s*require\(/.test(text);
+
 /** Finds the packages under a folder and which of their files belong to which framework. */
 export function findJsProjects(root: string): { projects: JsProject[]; projectDirs: string[] } {
   const start = path.resolve(root);
@@ -107,19 +113,23 @@ export function findJsProjects(root: string): { projects: JsProject[]; projectDi
   const configOf = (p: Package, f: JsFramework) => read(path.join(p.dir, p.files.find(n => configs[f].test(n)) ?? (f === 'vitest' ? p.files.find(n => /^vite\.config\./.test(n)) : undefined) ?? '\0'));
 
   const found = new Map<string, JsProject>();
-  const add = (p: Package, framework: JsFramework, file: string) => {
-    const key = `${p.dir}#${framework}`;
-    const project: JsProject = found.get(key) ?? { path: key, name: p.json.name || path.basename(p.dir), dir: p.dir, framework, file: path.join(p.dir, 'package.json'), fileNamespaces: true, files: [], ...(framework === 'cucumber' ? { bdd: 'cucumber' } : {}) };
+  const add = (p: Package, framework: JsFramework, file: string, named?: PlaywrightConfig) => {
+    const config = named && slashes(path.relative(p.dir, named.file));
+    const key = `${p.dir}#${framework}${config ? `:${config}` : ''}`;
+    const project: JsProject = found.get(key) ?? {
+      path: key, name: p.json.name || path.basename(p.dir), dir: p.dir, framework, file: named?.file ?? path.join(p.dir, 'package.json'), fileNamespaces: true, files: [],
+      ...(framework === 'cucumber' ? { bdd: 'cucumber' } : {}), ...(config ? { config } : {}),
+    };
     project.files.push(file);
     found.set(key, project);
+    if (named) labels.set(key, named.label || path.posix.dirname(config!));
   };
+  /** What tells projects of one package and framework apart. */
+  const labels = new Map<string, string>();
 
-  // Playwright owns the files in its test folder, whatever they import their `test` from.
-  const playwright = files.filter(f => configs.playwright.test(path.basename(f))).map(f => {
-    const text = read(f);
-    const folders = [...new Set([configStrings(text, 'testDir')[0] ?? '.', ...[...text.matchAll(/testDir\s*:\s*(["'`])(.*?)\1/g)].map(m => m[2])])];
-    return { package: around(f)[0], folders: folders.map(d => path.resolve(path.dirname(f), d)) };
-  });
+  // Playwright owns the files its configs take, whatever they import their `test` from.
+  const playwright = files.filter(f => playwrightConfig.test(path.basename(f))).flatMap(f => { const p = around(f)[0]; return p ? [{ package: p, config: readPlaywrightConfig(f) }] : []; });
+  const playwrightConfigs = playwright.map(p => p.config);
   const matchers = new Map<string, (relative: string) => boolean>();
   for (const file of files) {
     const name = path.basename(file);
@@ -133,13 +143,17 @@ export function findJsProjects(root: string): { projects: JsProject[]; projectDi
     if (/\.d\.[cm]?ts$/.test(name)) continue;
     const unit = packagesAround.find(p => p.signals.has('jest') || p.signals.has('vitest') || p.signals.has('mocha'));
     const likely = /[.\-_](test|spec)\.|^(test|spec)\.|[\\/](__tests__|tests?|specs?|e2e)[\\/]/.test(file.slice(start.length));
-    const owner = playwright.find(p => p.folders.some(d => file.startsWith(d + path.sep)) && /[.\-]?(test|spec)\.[cm]?[jt]sx?$/.test(name));
-    if (!likely && !unit) continue;
-    const imported = likely || owner ? importedFramework(read(file)) : undefined;
+    const owner = configFor(file, playwrightConfigs);
+    if (!likely && !unit && !owner) continue;
+    const text = likely || owner ? read(file) : '';
+    const imported = importedFramework(text);
     if (imported === 'other') continue;
-    if (imported === 'playwright' || (owner && !imported)) {
-      const p = owner?.package ?? packagesAround.find(x => x.signals.has('playwright'));
-      if (p && /(test|spec)\.[cm]?[jt]sx?$/.test(name)) add(p, 'playwright', file);
+    // A config that names no folder or pattern takes every test file; those without a `test` of their own are the unit test framework's.
+    if (imported === 'playwright' || (owner && !imported && !(owner.claim.weak && unit && !bindsTest(text)))) {
+      const of = owner && playwright.find(p => p.config === owner.config)!;
+      const p = of?.package ?? packagesAround.find(x => x.signals.has('playwright'));
+      // Playwright finds only the standard config in the folder it runs in.
+      if (p && (owner || /(test|spec)\.[cm]?[jt]sx?$/.test(name))) add(p, 'playwright', file, of && !(of.config.standard && path.dirname(of.config.file) === p.dir) ? of.config : undefined);
       continue;
     }
     const choices = ['vitest', 'jest', 'mocha'] as const;
@@ -154,7 +168,7 @@ export function findJsProjects(root: string): { projects: JsProject[]; projectDi
   }
 
   const projects = [...found.values()].sort((a, b) => a.path.localeCompare(b.path));
-  for (const p of projects) if (projects.some(o => o !== p && o.dir === p.dir)) p.name = `${all.get(p.dir)!.json.name || path.basename(p.dir)} (${p.framework})`;
+  for (const p of projects) if (projects.some(o => o !== p && o.dir === p.dir)) p.name = `${all.get(p.dir)!.json.name || path.basename(p.dir)} (${p.framework}${labels.has(p.path) ? `: ${labels.get(p.path)}` : ''})`;
   return { projects, projectDirs: dirs };
 }
 
