@@ -1,14 +1,15 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { featureGroup, featureReader, ScenarioLines, scanFeatures, slashes } from '../bdd/features';
+import { checkFeature, featureGroup, featureReader, ScenarioLines, scanFeatures, slashes } from '../bdd/features';
 import { exampleResultName } from '../bdd/gherkin';
-import type { LanguageAdapter, RunContext, ScanContext, ScanOutput } from '../languages/adapter';
+import type { ExplainContext, LanguageAdapter, RunContext, ScanContext, ScanOutput } from '../languages/adapter';
+import { listed, relativeTo, type Checks } from '../languages/explain';
 import { listFiles } from '../languages/files';
 import { ReportTail, runProcess } from '../languages/process';
 import { classNameOf, type TestInfo } from '../model';
 import type { Outcome, TestResult } from '../results';
-import { findPythonProjects, findVirtualEnvironment, isPythonProjectFile, matchesAny, skippedDirs, type PythonProject } from './projects';
+import { candidateNames, findPythonProjects, findVirtualEnvironment, isPythonProjectFile, matchesAny, pytestConfig, settingWords, skippedDirs, type PythonProject } from './projects';
 import { pytestBddName, scanPython } from './scan';
 
 /** The project's test files: those its framework would look at. */
@@ -162,6 +163,39 @@ async function findPython(p: PythonProject, c: Pick<RunContext, 'settings' | 'in
   return findVirtualEnvironment(p.dir, p.root) ?? await c.interpreter?.('python', p.dir) ?? (process.platform === 'win32' ? 'python' : 'python3');
 }
 
+function explain(file: string, checks: Checks, c: ExplainContext<PythonProject>): void {
+  if (file.endsWith('.feature')) {
+    const behave = c.projects.find(p => p.featuresDir && file.startsWith(p.featuresDir + path.sep));
+    if (behave) { checks.yes(`It is in ${behave.name}'s behave features.`); if (checkFeature(file, checks, c.read)) checks.project = behave.path; return; }
+    // pytest-bdd: the test files say which features they run.
+    for (const p of c.projects.filter(x => x.bdd === 'pytest-bdd')) {
+      let used = false;
+      scanPythonProject(p, { projectDirs: c.projectDirs, read: f => { used ||= f === file; return c.read(f); } });
+      if (used) { checks.yes(`A test file of ${p.name} runs it with pytest-bdd.`); if (checkFeature(file, checks, c.read)) checks.project = p.path; return; }
+    }
+    checks.no('Neither behave nor pytest-bdd runs it.', 'behave needs a steps folder beside or above it, with a file that imports behave. pytest-bdd needs scenarios(…) or @scenario(…) in a test file.');
+    return;
+  }
+  const home = c.projectDirs.filter(d => file.startsWith(d + path.sep)).sort((a, b) => b.length - a.length)[0] ?? c.root;
+  const project = c.projects.find(p => p.dir === home && p.framework !== 'behave');
+  const name = path.basename(file);
+  const pytest = pytestConfig(home);
+  const own = pytest ? settingWords(pytest.text, 'python_files') : [];
+  const patterns = project?.patterns ?? (own.length ? own : candidateNames);
+  const decides = own.length && project?.framework !== 'unittest' ? pytest!.file : undefined;
+  if (project) checks.yes(`It is in the ${project.framework} project ${project.name}.`, project.file);
+  if (!matchesAny(name, patterns)) { checks.no(`Its name does not match ${listed(patterns)}${decides ? ` (python_files in ${path.basename(decides)})` : ''}.`, project?.framework === 'unittest' ? 'unittest takes only such names. Rename it.' : 'Rename it, or set python_files in pytest\'s config.', decides); return; }
+  checks.yes(`Its name matches ${listed(patterns)}.`, decides);
+  if (!project) { checks.no('No tests were found in it, nor in other files of its folder.', `A test file holds ${pythonAdapter.testsLookLike}`); return; }
+  if (project.testPaths.length) {
+    const inside = testFiles(project, c.projectDirs).includes(file);
+    const where = `${listed(project.testPaths)} (testpaths in ${path.basename(pytest!.file)})`;
+    if (!inside) { checks.no(`${relativeTo(home, file)} is outside ${where}.`, undefined, pytest!.file); return; }
+    checks.yes(`It is inside ${where}.`, pytest!.file);
+  }
+  checks.project = project.path;
+}
+
 export const pythonAdapter: LanguageAdapter<PythonProject> = {
   id: 'python',
   label: 'Python',
@@ -171,7 +205,10 @@ export const pythonAdapter: LanguageAdapter<PythonProject> = {
   skippedDirs,
   debugger: { extension: 'ms-python.debugpy', name: 'Python Debugger' },
 
-  findProjects: (root, settings) => findPythonProjects(root, settings('python.framework', 'auto')),
+  findProjects: (root, settings) => findPythonProjects(root, settings('python.framework', 'auto'), settings),
+  extensions: ['.py', '.feature'],
+  explain,
+  testsLookLike: 'functions named test… , or methods named test… in classes named Test… or derived from unittest.TestCase.',
   scan: scanPythonProject,
 
   async run(p, c) {

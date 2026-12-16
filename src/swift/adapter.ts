@@ -1,6 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { LanguageAdapter, RunContext, ScanContext, ScanOutput, SourceProject } from '../languages/adapter';
+import { checkFeature } from '../bdd/features';
+import type { ExplainContext, LanguageAdapter, RunContext, ScanContext, ScanOutput, Settings, SourceProject } from '../languages/adapter';
+import { argumentRules, byDefault, config, listed, relativeTo, type Checks, type Rule } from '../languages/explain';
 import { listFiles } from '../languages/files';
 import { ReportTail, runProcess } from '../languages/process';
 import { classNameOf, type TestInfo } from '../model';
@@ -17,7 +19,7 @@ export const skippedDirs = new Set(['.build', '.swiftpm', 'build', 'DerivedData'
 const read = (file: string) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
 
 /** Finds Swift packages with test targets. */
-export function findSwiftProjects(root: string): { projects: SwiftProject[]; projectDirs: string[] } {
+export function findSwiftProjects(root: string, settings: Settings = (_, fallback) => fallback): { projects: SwiftProject[]; projectDirs: string[] } {
   const manifests = listFiles(root, n => n === 'Package.swift', { skip: skippedDirs });
   const projectDirs = manifests.map(m => path.dirname(m));
   const projects: SwiftProject[] = [];
@@ -35,7 +37,13 @@ export function findSwiftProjects(root: string): { projects: SwiftProject[]; pro
     const list = [...targets].map(([name, t]) => ({ name, ...t })).filter(t => fs.existsSync(t.dir));
     if (!list.length) continue;
     const name = /\bPackage\s*\(\s*name\s*:\s*"([^"]+)"/.exec(text)?.[1] ?? path.basename(dir);
-    projects.push({ path: `${dir}#swift`, name, dir, file: manifest, framework: 'Swift', targets: list });
+    const rules: Rule[] = [
+      { name: 'Test targets', values: list.map(t => t.name), source: targets.size && /\.testTarget/.test(text) ? config(manifest) : { kind: 'default', label: 'folders in Tests' } },
+      { name: 'Test files', values: list.map(t => `${relativeTo(dir, t.dir)}/**/*.swift`), source: byDefault('Swift') },
+      ...(list.some(t => t.cucumber) ? [{ name: 'Gherkin', values: list.filter(t => t.cucumber).map(t => `${t.name}: CucumberSwift`), source: config(manifest) }] : []),
+      ...argumentRules(settings, 'swift.testArguments'),
+    ];
+    projects.push({ path: `${dir}#swift`, name, dir, file: manifest, framework: 'Swift', targets: list, rules });
   }
   return { projects, projectDirs };
 }
@@ -367,6 +375,24 @@ async function run(p: SwiftProject, c: RunContext) {
   return { cancelled: r.cancelled, results: results.results, messages: [], problem };
 }
 
+function explain(file: string, checks: Checks, c: ExplainContext<SwiftProject>): void {
+  const dir = c.projectDirs.filter(d => file.startsWith(d + path.sep)).sort((a, b) => b.length - a.length)[0];
+  if (!dir) { checks.no('There is no Package.swift in its folder or above it.', 'Only Swift packages are supported, not Xcode projects.'); return; }
+  const manifest = path.join(dir, 'Package.swift');
+  const p = c.projects.find(x => x.dir === dir);
+  if (!p) { checks.no('The package has no test targets.', undefined, manifest); return; }
+  checks.yes(`It is in the package ${p.name}.`, manifest);
+  const target = p.targets.find(t => file.startsWith(t.dir + path.sep));
+  if (!target) { checks.no(`It is in none of the test targets: ${listed(p.targets.map(t => `${t.name} (${relativeTo(dir, t.dir)})`))}.`, undefined, manifest); return; }
+  checks.yes(`It is in the test target ${target.name}.`, manifest);
+  if (file.endsWith('.feature')) {
+    if (!target.cucumber) { checks.no(`${target.name} does not use CucumberSwift.`, 'Add CucumberSwift to the target\'s dependencies.', manifest); return; }
+    checks.yes(`${target.name} uses CucumberSwift.`, manifest);
+    if (!checkFeature(file, checks, c.read)) return;
+  }
+  checks.project = p.path;
+}
+
 export const swiftAdapter: LanguageAdapter<SwiftProject> = {
   id: 'swift',
   label: 'Swift',
@@ -374,7 +400,10 @@ export const swiftAdapter: LanguageAdapter<SwiftProject> = {
   isProjectFile: f => path.basename(f) === 'Package.swift',
   isSourceFile: f => f.endsWith('.swift') && path.basename(f) !== 'Package.swift',
   skippedDirs,
-  findProjects: root => findSwiftProjects(root),
+  findProjects: (root, settings) => findSwiftProjects(root, settings),
+  extensions: ['.swift', '.feature'],
+  explain,
+  testsLookLike: 'functions marked @Test, or methods named test… without parameters in a class derived from XCTestCase.',
   scan: scanSwiftProject,
   run,
   debugger: { extension: 'llvm-vs-code-extensions.lldb-dap', name: 'LLDB DAP' },

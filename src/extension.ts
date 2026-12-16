@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { Discovery } from './discovery';
+import { DiscoveryPanel } from './discoveryPanel';
 import { adapters } from './languages';
 import { parseRef, refToString, TestModel, type Ref, type TestState } from './model';
 import { UnitTestsPanel } from './panel';
@@ -47,7 +48,8 @@ export function activate(context: vscode.ExtensionContext) {
   const model = new TestModel();
   model.load(context.workspaceState.get<Record<string, TestState>>(resultsKey));
   const sessions = new Sessions(context.workspaceState.get<Partial<SessionsData>>(sessionsKey));
-  const discovery = new Discovery(model, log, adapters.filter(a => !settings<string[]>('disabledLanguages', []).includes(a.id)), settings);
+  const discovery = new Discovery(model, log, adapters, settings<string[]>('disabledLanguages', []), settings);
+  const discoveryPanel = new DiscoveryPanel(context.extensionUri, discovery);
   const runs = new Runs(model, log, discovery, vscode.Uri.joinPath(context.extensionUri, 'resources').fsPath);
 
   let saveTimer: NodeJS.Timeout | undefined;
@@ -82,13 +84,17 @@ export function activate(context: vscode.ExtensionContext) {
     if (!editor) return;
     await discovery.ready;
     const refs = refsAtCursor(model, editor.document.uri.fsPath, editor.selection.active.line);
-    if (!refs.length) { void vscode.window.showInformationMessage('Testelligent: no tests found in this file.'); return; }
+    if (!refs.length) {
+      const file = editor.document.uri.fsPath;
+      void vscode.window.showInformationMessage('Testelligent: no tests found in this file.', 'Show Why').then(p => { if (p) discoveryPanel.show(file); });
+      return;
+    }
     await runInSession(refs, debug);
   };
 
   const command = (id: string, fn: (...args: any[]) => unknown) => vscode.commands.registerCommand(id, fn);
   context.subscriptions.push(
-    log, discovery, runs, panel,
+    log, discovery, runs, panel, discoveryPanel,
     vscode.window.registerWebviewViewProvider(UnitTestsPanel.viewId, panel, { webviewOptions: { retainContextWhenHidden: true } }),
     model.onDidChange(saveResults),
     sessions.onDidChange(() => void context.workspaceState.update(sessionsKey, sessions.toJSON())),
@@ -110,12 +116,18 @@ export function activate(context: vscode.ExtensionContext) {
     }),
     command('testelligent.stop', () => runs.stop()),
     command('testelligent.refresh', () => discovery.refresh()),
+    command('testelligent.showDiscovery', () => discoveryPanel.show()),
+    command('testelligent.explainFile', async (uri?: vscode.Uri) => {
+      await discovery.ready;
+      const target = uri ?? vscode.window.activeTextEditor?.document.uri;
+      discoveryPanel.show(target?.scheme === 'file' ? target.fsPath : undefined);
+    }),
     command('testelligent.newSession', () => { sessions.create(undefined); return panel.reveal(); }),
     command('testelligent.showOutput', () => log.show(true)),
     runs.onDidChangeRunning(running => void vscode.commands.executeCommand('setContext', 'testelligent.running', running)),
   );
   if (bridge) context.subscriptions.push(bridge);
-  return { model, sessions, runs, discovery, panel, bridge };
+  return { model, sessions, runs, discovery, panel, discoveryPanel, bridge };
 }
 
 export function deactivate() {}

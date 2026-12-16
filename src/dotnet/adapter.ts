@@ -1,6 +1,9 @@
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { featureTests, parseFeature } from '../bdd/gherkin';
-import type { LanguageAdapter, ScanContext, ScanOutput } from '../languages/adapter';
+import { checkFeature } from '../bdd/features';
+import type { ExplainContext, LanguageAdapter, ScanContext, ScanOutput } from '../languages/adapter';
+import { argumentRules, listed, type Checks } from '../languages/explain';
 import { scanCSharp } from './csharp';
 import { buildFilter } from './filter';
 import { findProjectFiles, projectSourceFiles, readTestProject, skippedDirs, type TestProject } from './projects';
@@ -39,6 +42,29 @@ export function scanDotnetProject(p: TestProject, context: ScanContext): ScanOut
   return out;
 }
 
+function explain(file: string, checks: Checks, c: ExplainContext<TestProject>): void {
+  if (/\.(fs|vb)$/.test(file)) { checks.no('Only C# tests are supported.'); return; }
+  // A file belongs to the closest folder with a project file.
+  const files = findProjectFiles(c.root);
+  const dir = files.map(f => path.dirname(f)).filter(d => file.startsWith(d + path.sep)).sort((a, b) => b.length - a.length)[0];
+  if (!dir) { checks.no('There is no .csproj file in its folder or above it.'); return; }
+  const here = files.filter(f => path.dirname(f) === dir);
+  const names = listed(here.map(f => path.basename(f)));
+  const projects = here.map(readTestProject).filter((p): p is TestProject => !!p);
+  if (!projects.length) { checks.no(`${names} is not a test project.`, 'It needs a package reference to xUnit, NUnit, MSTest, Reqnroll or Microsoft.NET.Test.Sdk, and no <IsTestProject>false</IsTestProject>.', here[0]); return; }
+  const project = projects.find(p => p.bdd) ?? projects[0];
+  checks.yes(`${path.basename(project.path)} is a test project.`, project.path);
+  if (file.endsWith('.feature')) {
+    if (!project.bdd) { checks.no(`${path.basename(project.path)} uses neither Reqnroll nor SpecFlow.`, undefined, project.path); return; }
+    checks.yes(`It uses ${project.bdd === 'reqnroll' ? 'Reqnroll' : 'SpecFlow'}.`, project.path);
+    if (!checkFeature(file, checks, c.read)) return;
+  } else if (file.endsWith('.feature.cs') && project.bdd && fs.existsSync(file.slice(0, -3))) {
+    checks.no('It is generated from a feature file, whose scenarios are listed instead.', undefined, file.slice(0, -3));
+    return;
+  }
+  checks.project = project.path;
+}
+
 export const dotnetAdapter: LanguageAdapter<TestProject> = {
   id: 'dotnet',
   label: '.NET',
@@ -48,9 +74,14 @@ export const dotnetAdapter: LanguageAdapter<TestProject> = {
   skippedDirs,
   debugger: { extension: 'ms-dotnettools.csharp', name: 'C#' },
 
-  findProjects(root) {
+  extensions: ['.cs', '.fs', '.vb', '.feature'],
+  explain,
+  testsLookLike: 'methods marked [Fact], [Theory], [Test], [TestCase], [TestMethod] or similar, in a class that is not abstract.',
+
+  findProjects(root, settings) {
     const files = findProjectFiles(root);
-    return { projects: files.map(readTestProject).filter((p): p is TestProject => !!p), projectDirs: [...new Set(files.map(f => path.dirname(f)))] };
+    const extra = argumentRules(settings, 'extraTestArguments');
+    return { projects: files.map(readTestProject).filter((p): p is TestProject => !!p).map(p => ({ ...p, rules: [...p.rules ?? [], ...extra] })), projectDirs: [...new Set(files.map(f => path.dirname(f)))] };
   },
 
   scan: scanDotnetProject,

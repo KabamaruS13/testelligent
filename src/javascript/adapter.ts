@@ -6,7 +6,7 @@ import { ReportTail, runProcess } from '../languages/process';
 import { linkify } from '../links';
 import { classNameOf, type TestInfo } from '../model';
 import type { Outcome, TestResult } from '../results';
-import { commandOf, findJsProjects, findPackage, isJsProjectFile, majorVersion, packages, skippedDirs, type JsFramework, type JsProject } from './projects';
+import { commandOf, explainJsFile, findJsProjects, findPackage, isJsProjectFile, labels, majorVersion, packages, skippedDirs, type JsProject } from './projects';
 import { scanJavaScript, titlePattern, type JsScan } from './scan';
 
 /** The last scan of each file that worked: saves reading unchanged files again, and keeps tests while a line is half typed. */
@@ -176,8 +176,6 @@ function plan(p: JsProject, tests: readonly TestInfo[], selected: boolean, debug
   }
 }
 
-const label: Record<JsFramework, string> = { jest: 'Jest', vitest: 'Vitest', mocha: 'Mocha', playwright: 'Playwright Test', cucumber: 'Cucumber.js' };
-
 /** Runs Playwright projects of one package one after another: they share a results folder, which each run empties, and often a server's port. */
 async function runInTurn(items: { project: JsProject; context: RunContext }[]): Promise<RunOutcome[]> {
   const outcomes: RunOutcome[] = [];
@@ -197,13 +195,16 @@ export const javascriptAdapter: LanguageAdapter<JsProject> = {
   skippedDirs,
   filesDecideProjects: true,
 
-  findProjects: root => findJsProjects(root),
+  findProjects: (root, settings) => findJsProjects(root, settings),
+  extensions: ['.js', '.cjs', '.mjs', '.jsx', '.ts', '.cts', '.mts', '.tsx', '.feature'],
+  explain: (file, checks, c) => explainJsFile(file, checks, c.root),
+  testsLookLike: 'test(…), it(…) and describe(…) calls written in the file itself. Tests made inside helper functions show up after the first run.',
   scan: scanJsProject,
   runTogether: { key: p => (p.framework === 'playwright' ? `${p.dir}#playwright` : p.path), run: runInTurn },
 
   async run(p, c) {
     const installed = findPackage(packages[p.framework], p.dir);
-    if (!installed) throw new Error(`${label[p.framework]} is not installed for ${p.name}. Run your package manager's install command in ${p.root ?? p.dir} first.`);
+    if (!installed) throw new Error(`${labels[p.framework]} is not installed for ${p.name}. Run your package manager's install command in ${p.root ?? p.dir} first.`);
     const report = path.join(c.resultsDir, 'report.jsonl');
     const selected = c.selectors !== undefined;
     const { command, args } = plan(p, c.tests, selected, c.debug, c.resources, report, majorVersion(installed));
@@ -247,7 +248,7 @@ export const javascriptAdapter: LanguageAdapter<JsProject> = {
         c.onOutput(`> ${node} ${[program, ...args].join(' ')}`);
         const r = await runProcess({ command: node, args: [program, ...args], cwd: p.dir, env, signal: c.signal, onLine: l => { c.onOutput(l); if (l.trim()) said.push(l.trimEnd()); } });
         cancelled = r.cancelled;
-        failure = r.error ?? (r.exitCode ? `${label[p.framework]} stopped before any test ran. ${said.find(l => /error|cannot|not found|unexpected/i.test(l)) ?? said[said.length - 1] ?? ''}`.trim() : undefined);
+        failure = r.error ?? (r.exitCode ? `${labels[p.framework]} stopped before any test ran. ${said.find(l => /error|cannot|not found|unexpected/i.test(l)) ?? said[said.length - 1] ?? ''}`.trim() : undefined);
       }
     } finally {
       tail.stop();

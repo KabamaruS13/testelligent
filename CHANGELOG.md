@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Test Discovery** page: what was found in each project, the rules that decided it and where each comes from. Pick a file to see why its tests are or are not listed. For every language.
+
 ## 0.2.1
 
 - Playwright configs with a name of their own, such as `playwright.integration.config.js`, are found, and their tests run with them.

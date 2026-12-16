@@ -1,14 +1,15 @@
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { slashes } from '../bdd/features';
+import { checkFeature, slashes } from '../bdd/features';
 import { exampleResultName } from '../bdd/gherkin';
-import type { LanguageAdapter, RunContext, RunOutcome, ScanContext, ScanOutput, SourceProject } from '../languages/adapter';
+import type { ExplainContext, LanguageAdapter, RunContext, RunOutcome, ScanContext, ScanOutput, Settings, SourceProject } from '../languages/adapter';
+import { argumentRules, byDefault, config, listed, relativeTo, type Checks, type Rule } from '../languages/explain';
 import { listFiles } from '../languages/files';
 import { plain, runProcess } from '../languages/process';
 import { classNameOf, type TestInfo } from '../model';
 import type { Outcome, TestResult } from '../results';
-import { goRunId, parseGoRunId, scanGodog, type GoRunId } from './godog';
+import { godogFeatureFiles, goRunId, parseGoRunId, scanGodog, type GoRunId } from './godog';
 import { scanGo, settleSuites, type GoScan } from './scan';
 
 export interface GoProject extends SourceProject {
@@ -22,7 +23,7 @@ const read = (file: string) => { try { return fs.readFileSync(file, 'utf8'); } c
 const goIgnores = (root: string, file: string) => path.relative(root, path.dirname(file)).split(path.sep).some(d => d.startsWith('_'));
 
 /** Finds Go modules: folders with a go.mod. */
-export function findGoProjects(root: string): { projects: GoProject[]; projectDirs: string[] } {
+export function findGoProjects(root: string, settings: Settings = (_, fallback) => fallback): { projects: GoProject[]; projectDirs: string[] } {
   const mods = listFiles(root, n => n === 'go.mod', { skip: skippedDirs }).filter(f => !goIgnores(root, f));
   const projects: GoProject[] = [];
   for (const mod of mods) {
@@ -30,10 +31,18 @@ export function findGoProjects(root: string): { projects: GoProject[]; projectDi
     const module = /^module\s+"?([^\s"]+)"?/m.exec(read(mod))?.[1];
     if (!module) continue;
     const name = module.split('/').filter(s => !/^v\d+$/.test(s)).pop() ?? path.basename(dir);
-    projects.push({ path: `${dir}#go`, name, dir, file: mod, framework: 'go test', module });
+    const rules: Rule[] = [
+      { name: 'Module', values: [module], source: config(mod) },
+      { name: 'Test files', values: ['**/*_test.go'], source: byDefault('Go') },
+      ...argumentRules(settings, 'go.testArguments'),
+    ];
+    projects.push({ path: `${dir}#go`, name, dir, file: mod, framework: 'go test', module, rules });
   }
   return { projects, projectDirs: mods.map(m => path.dirname(m)) };
 }
+
+/** The module's test files. */
+const testFiles = (p: GoProject, projectDirs: readonly string[]) => listFiles(p.dir, n => n.endsWith('_test.go'), { skip: skippedDirs, nested: projectDirs }).filter(f => !goIgnores(p.dir, f));
 
 /** The import path of the package in a folder of the module. */
 export const packageOf = (p: GoProject, dir: string) => {
@@ -46,12 +55,15 @@ export const packageDir = (p: GoProject, pkg: string) => (pkg === p.module ? p.d
 /** Where to find a test's results; tests read from source all say so in their run id. */
 export const idOf = (t: Pick<TestInfo, 'runId' | 'namespace' | 'method'>): GoRunId => parseGoRunId(t.runId) ?? { pkg: t.namespace, test: t.method };
 
+const featureRule = 'Feature files';
+
 export function scanGoProject(p: GoProject, context: ScanContext): ScanOutput {
   const out: ScanOutput = { tests: [], classes: [], notes: [] };
-  const files = listFiles(p.dir, n => n.endsWith('_test.go'), { skip: skippedDirs, nested: context.projectDirs }).filter(f => !goIgnores(p.dir, f));
+  const files = testFiles(p, context.projectDirs);
   const byDir = new Map<string, string[]>();
   for (const f of files) byDir.set(path.dirname(f), [...(byDir.get(path.dirname(f)) ?? []), f]);
   const frameworks = new Set<string>();
+  const features: Rule[] = [];
   let godog = false;
   for (const [dir, list] of byDir) {
     const pkg = packageOf(p, dir);
@@ -75,6 +87,7 @@ export function scanGoProject(p: GoProject, context: ScanContext): ScanOutput {
         out.classes.push(...bdd.classes.filter(c => !out.classes.some(x => x.className === c.className)));
         out.notes.push(...bdd.notes);
         godog = true;
+        features.push({ name: featureRule, values: [...g.paths, ...(g.tags ? [`tags: ${g.tags}`] : [])], source: config(file, `${g.test} in ${relativeTo(p.dir, file)}`) });
       }
     }
     for (const s of suites) {
@@ -89,7 +102,35 @@ export function scanGoProject(p: GoProject, context: ScanContext): ScanOutput {
   if (godog) frameworks.add('godog');
   p.framework = [...frameworks].sort().join(', ') || 'go test';
   p.bdd = godog ? 'godog' : undefined;
+  p.rules = [...(p.rules ?? []).filter(r => r.name !== featureRule), ...features];
   return out;
+}
+
+function explain(file: string, checks: Checks, c: ExplainContext<GoProject>): void {
+  const dir = c.projectDirs.filter(d => file.startsWith(d + path.sep)).sort((a, b) => b.length - a.length)[0];
+  const p = c.projects.find(x => x.dir === dir);
+  const feature = file.endsWith('.feature');
+  // A godog test may read features from anywhere, even from outside its module.
+  if (feature) {
+    const runners: string[] = [];
+    for (const module of c.projects) for (const test of testFiles(module, c.projectDirs)) {
+      for (const g of scanGo(c.read(test)).godog) {
+        runners.push(`${g.test} (${listed(g.paths)})`);
+        if (!godogFeatureFiles(path.dirname(test), g.paths).includes(file)) continue;
+        checks.yes(`${g.test} in ${relativeTo(c.root, test)} runs it with godog.`, test);
+        if (checkFeature(file, checks, c.read)) checks.project = module.path;
+        return;
+      }
+    }
+    checks.no(runners.length ? `It is outside the paths of the godog tests: ${listed(runners)}.` : 'No test runs godog.', 'Testelligent looks for a test that runs godog.TestSuite with TestingT set, and reads its Paths when they are written out there.');
+    return;
+  }
+  if (!p) { checks.no('There is no go.mod in its folder or above it.'); return; }
+  checks.yes(`It is in the module ${p.module}.`, p.file);
+  if (!file.endsWith('_test.go')) { checks.no('Its name does not end in _test.go.', 'Go takes tests only from such files.'); return; }
+  checks.yes('Its name ends in _test.go.');
+  if (goIgnores(p.dir, file)) { checks.no('It is in a folder whose name starts with _, which Go leaves out.'); return; }
+  checks.project = p.path;
 }
 
 /** RE2 has the same escapes as JavaScript for these. */
@@ -405,7 +446,10 @@ export const goAdapter: LanguageAdapter<GoProject> = {
   isProjectFile: f => path.basename(f) === 'go.mod',
   isSourceFile: f => f.endsWith('_test.go') || f.endsWith('.feature'),
   skippedDirs,
-  findProjects: root => findGoProjects(root),
+  findProjects: (root, settings) => findGoProjects(root, settings),
+  extensions: ['.go', '.feature'],
+  explain,
+  testsLookLike: 'functions such as func TestName(t *testing.T), examples with an // Output: comment, fuzz tests, or methods of a testify suite that a test runs.',
   scan: scanGoProject,
   run,
   debugger: { extension: 'golang.go', name: 'Go' },

@@ -4,8 +4,7 @@ import * as vscode from 'vscode';
 import type { LanguageAdapter, Settings, SourceProject } from './languages/adapter';
 import { projectsAbove } from './languages/files';
 import type { TestModel } from './model';
-
-interface Found { adapter: LanguageAdapter; projects: SourceProject[]; projectDirs: string[] }
+import { discoveryReport, explainFile, type DiscoveryReport, type FileReport, type Found, type ReportContext } from './report';
 
 /** Finds test projects of every language in the workspace, reads their tests from source and keeps them current. */
 export class Discovery implements vscode.Disposable {
@@ -16,8 +15,16 @@ export class Discovery implements vscode.Disposable {
   private timer: NodeJS.Timeout | undefined;
   private scanning: Promise<void> | undefined;
   readonly ready: Promise<void>;
+  /** What the last scan of each project had to say. */
+  private readonly notes = new Map<string, string[]>();
+  private readonly scanned = new vscode.EventEmitter<void>();
+  /** Projects or their tests were read again. */
+  readonly onDidScan = this.scanned.event;
+  private readonly adapters: readonly LanguageAdapter[];
 
-  constructor(private readonly model: TestModel, private readonly log: vscode.OutputChannel, private readonly adapters: readonly LanguageAdapter[], private readonly settings: Settings) {
+  constructor(private readonly model: TestModel, private readonly log: vscode.OutputChannel, private readonly all: readonly LanguageAdapter[], private readonly off: readonly string[], private readonly settings: Settings) {
+    const adapters = this.adapters = all.filter(a => !off.includes(a.id));
+    this.disposables.push(this.scanned);
     for (const a of adapters) for (const glob of a.watch) {
       const watcher = vscode.workspace.createFileSystemWatcher(glob);
       const on = (comesOrGoes: boolean) => (uri: vscode.Uri) => this.queue(a, uri, comesOrGoes);
@@ -43,10 +50,30 @@ export class Discovery implements vscode.Disposable {
     return undefined;
   }
 
+  private reportContext(): ReportContext {
+    return { adapters: this.all, off: this.off, found: this.found, notes: this.notes, model: this.model, roots: this.roots(), settings: this.settings, read: f => this.read(f) };
+  }
+
+  /** What was found, and by which rules. */
+  report(): DiscoveryReport { return discoveryReport(this.reportContext()); }
+
+  /** Why a file is listed or not. */
+  explain(file: string): FileReport { return explainFile(file, this.reportContext()); }
+
+  /** Endings of the files that can hold tests. */
+  get extensions(): string[] { return [...new Set(this.adapters.flatMap(a => a.extensions))]; }
+
+  private roots(): string[] { return (vscode.workspace.workspaceFolders ?? []).filter(f => f.uri.scheme === 'file').map(f => f.uri.fsPath); }
+
+  /** A file's text, with changes that are not saved yet. */
+  private read(file: string): string {
+    return vscode.workspace.textDocuments.find(d => d.uri.fsPath === file && d.isDirty)?.getText() ?? fs.readFileSync(file, 'utf8');
+  }
+
   /** Rescans everything. */
   refresh(): Promise<void> {
     const run = async () => {
-      const roots = (vscode.workspace.workspaceFolders ?? []).filter(f => f.uri.scheme === 'file').map(f => f.uri.fsPath);
+      const roots = this.roots();
       const found = this.adapters.map((adapter): Found => {
         const projects = new Map<string, SourceProject>();
         const projectDirs = new Set<string>();
@@ -62,24 +89,26 @@ export class Discovery implements vscode.Disposable {
         return { adapter, projects: [...projects.values()], projectDirs: [...projectDirs] };
       });
       const current = new Set(found.flatMap(f => f.projects.map(p => p.path)));
-      for (const old of this.found.flatMap(f => f.projects)) if (!current.has(old.path)) this.model.removeProject(old.path);
+      for (const old of this.found.flatMap(f => f.projects)) if (!current.has(old.path)) { this.model.removeProject(old.path); this.notes.delete(old.path); }
       this.found = found;
       for (const f of found) for (const p of f.projects) this.scan(f, p);
       const count = current.size;
       this.log.appendLine(`Found ${count} test project${count === 1 ? '' : 's'} with ${this.model.allTests().length} tests.`);
+      this.scanned.fire();
     };
     this.scanning = (this.scanning ?? Promise.resolve()).then(run, run);
     return this.scanning;
   }
 
   private scan(f: Found, p: SourceProject): void {
-    const read = (file: string) => vscode.workspace.textDocuments.find(d => d.uri.fsPath === file && d.isDirty)?.getText() ?? fs.readFileSync(file, 'utf8');
     try {
-      const r = f.adapter.scan(p, { projectDirs: f.projectDirs, read });
+      const r = f.adapter.scan(p, { projectDirs: f.projectDirs, read: file => this.read(file) });
+      this.notes.set(p.path, r.notes);
       for (const note of r.notes) this.log.appendLine(note);
       this.model.setProject({ path: p.path, name: p.name, language: f.adapter.id, framework: p.framework, bdd: p.bdd, file: p.file, dir: p.dir, fileNamespaces: p.fileNamespaces }, r.tests, r.classes);
     } catch (e) {
       this.log.appendLine(`Could not read the tests of ${p.name}: ${(e as Error).message}`);
+      this.notes.set(p.path, [`Its tests could not be read: ${(e as Error).message}`]);
     }
   }
 
@@ -113,5 +142,6 @@ export class Discovery implements vscode.Disposable {
       const touched = new Set(files.filter(x => f.adapter.isSourceFile(x)).flatMap(x => projectsAbove(x, f.projects)));
       for (const p of touched) this.scan(f, p);
     }
+    this.scanned.fire();
   }
 }

@@ -1,7 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { slashes } from '../bdd/features';
-import type { SourceProject } from '../languages/adapter';
+import type { Settings, SourceProject } from '../languages/adapter';
+import { argumentRules, byDefault, config, relativeTo, type Checks } from '../languages/explain';
 import { listFiles } from '../languages/files';
 
 export interface JvmProject extends SourceProject {
@@ -67,8 +68,15 @@ function gradleTask(dir: string, set: string): string {
   return set === 'commonTest' ? 'jvmTest' : set;
 }
 
+/** The module folder and source set of a file under `src/<set>`. */
+function sourceSetOf(file: string): { dir: string; sourceSet: string } | undefined {
+  const m = /^(.*)[\\/]src[\\/]([^\\/]+)[\\/]/.exec(file);
+  return m ? { dir: m[1], sourceSet: m[2] } : undefined;
+}
+const isTestSet = (set: string) => /test/i.test(set) && !/^(androidTest|testFixtures)/.test(set);
+
 /** Finds Gradle and Maven modules with tests. */
-export function findJvmProjects(root: string): { projects: JvmProject[]; projectDirs: string[] } {
+export function findJvmProjects(root: string, settings: Settings = (_, fallback) => fallback): { projects: JvmProject[]; projectDirs: string[] } {
   const start = path.resolve(root);
   const all = listFiles(start, n => /\.(java|kt|feature)$/.test(n) || buildFiles.includes(n), { skip: skippedDirs });
   const code = all.filter(f => /\.(java|kt)$/.test(f));
@@ -79,9 +87,9 @@ export function findJvmProjects(root: string): { projects: JvmProject[]; project
 
   const found = new Map<string, JvmProject>();
   for (const file of all) {
-    const m = /^(.*)[\\/]src[\\/]([^\\/]+)[\\/]/.exec(file);
-    if (!m || buildFiles.includes(path.basename(file)) || !/test/i.test(m[2]) || /^(androidTest|testFixtures)/.test(m[2])) continue;
-    const [, dir, sourceSet] = m;
+    const m = sourceSetOf(file);
+    if (!m || buildFiles.includes(path.basename(file)) || !isTestSet(m.sourceSet)) continue;
+    const { dir, sourceSet } = m;
     const key = `${dir}#${sourceSet}`;
     let p = found.get(key);
     if (!p) {
@@ -114,8 +122,33 @@ export function findJvmProjects(root: string): { projects: JvmProject[]; project
     }
     if (p.bdd && p.features.length) { used.add('Cucumber'); if (used.size === 2 && used.has('JUnit') && !p.files.some(f => /@(Test|ParameterizedTest)\b/.test(read(f)))) used.delete('JUnit'); }
     p.framework = [...used].sort().join(', ') || undefined;
+    const tool = p.tool === 'gradle' ? 'Gradle' : 'Maven';
+    p.rules = [
+      { name: 'Build', values: [p.tool === 'gradle' ? `${tool}, task ${p.module}:${p.task}` : tool], source: config(p.file!, relativeTo(start, p.file!)) },
+      { name: 'Frameworks', values: [...used].sort(), source: { kind: 'config', label: 'imports in its test files' } },
+      { name: 'Test files', values: [`src/${p.sourceSet}/**/*.java`, `src/${p.sourceSet}/**/*.kt`, ...(p.bdd ? [`src/${p.sourceSet}/**/*.feature`] : [])], source: byDefault(tool) },
+      ...argumentRules(settings, p.tool === 'gradle' ? 'java.gradleArguments' : 'java.mavenArguments'),
+    ];
   }
   return { projects: projects.filter(p => p.framework).sort((a, b) => a.path.localeCompare(b.path)), projectDirs: [...buildDirs] };
+}
+
+/** The checks a file goes through above; `projects` are those found. */
+export function explainJvmFile(file: string, checks: Checks, root: string, projects: readonly JvmProject[]): JvmProject | undefined {
+  const no = (text: string, hint?: string, at?: string) => { checks.no(text, hint, at); return undefined; };
+  const m = sourceSetOf(file);
+  if (!m) return no('It is not under a src/<name> folder.', 'Gradle and Maven keep tests in src/test.');
+  if (!isTestSet(m.sourceSet)) return no(`src/${m.sourceSet} is not a folder for tests.`, /^androidTest/.test(m.sourceSet) ? 'Android tests that need a device are not supported.' : 'Testelligent looks in src/test and other folders with "test" in their name, such as src/integrationTest.');
+  checks.yes(`It is in src/${m.sourceSet}.`);
+  const builder = [...upwards(m.dir)].find(d => has(d, buildFiles));
+  if (!builder) return no('There is no build.gradle, build.gradle.kts or pom.xml above it.');
+  const buildFile = path.join(builder, has(builder, buildFiles)!);
+  if (path.basename(buildFile) === 'pom.xml' && builder !== m.dir) return no(`${relativeTo(root, m.dir)} has no pom.xml of its own.`, undefined, buildFile);
+  checks.yes(`It is built by ${relativeTo(root, buildFile)}.`, buildFile);
+  const p = projects.find(x => x.path === `${m.dir}#${m.sourceSet}`);
+  if (!p) return no(`No file in src/${m.sourceSet} uses JUnit, TestNG, kotlin.test, Kotest or Cucumber.`, 'Testelligent goes by the imports.');
+  checks.yes(`The module uses ${p.framework}.`);
+  return p;
 }
 
 /** The command that runs a build: the project's own wrapper if it has one. */
