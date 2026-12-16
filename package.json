@@ -2,7 +2,7 @@
   "name": "testelligent-test-manager",
   "displayName": "Testelligent: Test Manager",
   "description": "A Unit Tests window for .NET, Java, Kotlin, Python, JavaScript, TypeScript, Swift and Go in the style of JetBrains Rider: test tree, sessions, run, debug, output and environment variables.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "KabamaruS13",
   "license": "MIT",
   "repository": {

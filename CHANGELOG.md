@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 - Playwright configs with a name of their own, such as `playwright.integration.config.js`, are found, and their tests run with them.
 - Playwright's `testMatch` and `testIgnore` are followed, so tests with other file names than `*.spec` and `*.test` are listed.
