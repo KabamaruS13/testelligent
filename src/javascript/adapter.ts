@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import { ScenarioLines, scanFeatures, slashes } from '../bdd/features';
 import { CucumberMessages } from '../bdd/messages';
-import type { LanguageAdapter, ScanContext, ScanOutput } from '../languages/adapter';
+import type { LanguageAdapter, RunContext, RunOutcome, ScanContext, ScanOutput } from '../languages/adapter';
 import { ReportTail, runProcess } from '../languages/process';
 import { linkify } from '../links';
 import { classNameOf, type TestInfo } from '../model';
@@ -170,13 +170,23 @@ function plan(p: JsProject, tests: readonly TestInfo[], selected: boolean, debug
     case 'playwright': {
       // Playwright picks tests by file and line; a whole describe block needs only its tests' lines.
       const places = selected ? [...new Set(tests.map(t => `${t.namespace.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:${(t.line ?? 0) + 1}`))] : [];
-      return { command: 'playwright', args: ['test', `--reporter=line,${reporter('playwright-reporter.cjs')}`, ...(debug ? ['--workers=1', '--timeout=0'] : []), ...places] };
+      return { command: 'playwright', args: ['test', `--reporter=line,${reporter('playwright-reporter.cjs')}`, ...(debug ? ['--workers=1', '--timeout=0'] : []), ...(p.config ? ['--config', p.config] : []), ...places] };
     }
     case 'cucumber': return { command: 'cucumber-js', args: ['--format', `message:${report}`, '--format', 'progress', ...(debug ? ['--parallel', '0'] : []), ...(selected ? tests.map(t => t.runId!).filter(Boolean) : [])] };
   }
 }
 
 const label: Record<JsFramework, string> = { jest: 'Jest', vitest: 'Vitest', mocha: 'Mocha', playwright: 'Playwright Test', cucumber: 'Cucumber.js' };
+
+/** Runs Playwright projects of one package one after another: they share a results folder, which each run empties, and often a server's port. */
+async function runInTurn(items: { project: JsProject; context: RunContext }[]): Promise<RunOutcome[]> {
+  const outcomes: RunOutcome[] = [];
+  for (const { project, context } of items) {
+    if (context.signal.aborted) { outcomes.push({ cancelled: true, results: [], messages: [] }); continue; }
+    try { outcomes.push(await javascriptAdapter.run(project, context)); } catch (e) { outcomes.push({ cancelled: false, results: [], messages: [], problem: (e as Error).message }); }
+  }
+  return outcomes;
+}
 
 export const javascriptAdapter: LanguageAdapter<JsProject> = {
   id: 'javascript',
@@ -189,6 +199,7 @@ export const javascriptAdapter: LanguageAdapter<JsProject> = {
 
   findProjects: root => findJsProjects(root),
   scan: scanJsProject,
+  runTogether: { key: p => (p.framework === 'playwright' ? `${p.dir}#playwright` : p.path), run: runInTurn },
 
   async run(p, c) {
     const installed = findPackage(packages[p.framework], p.dir);

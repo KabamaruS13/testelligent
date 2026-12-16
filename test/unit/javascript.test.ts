@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { javascriptAdapter, nameFilter, ownFrames } from '../../src/javascript/adapter';
 import { configStrings, findJsProjects } from '../../src/javascript/projects';
+import { playwrightConfig } from '../../src/javascript/playwright';
 import type { Selector } from '../../src/languages/adapter';
 import { globToRegExp } from '../../src/languages/globs';
 import { linkify, stackLocations } from '../../src/links';
@@ -125,7 +126,7 @@ function layout(files: Record<string, string>) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'testelligent-js-')));
   try {
     for (const [f, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); }
-    return Object.fromEntries(findJsProjects(dir).projects.map(p => [`${path.relative(dir, p.dir) || '.'}:${p.framework}`, p.files.map(f => path.relative(dir, f))]));
+    return Object.fromEntries(findJsProjects(dir).projects.map(p => [`${path.relative(dir, p.dir) || '.'}:${p.framework}${p.config ? `:${p.config}` : ''}`, p.files.map(f => path.relative(dir, f))]));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -151,13 +152,55 @@ test('gives each file to the framework and package that runs it', () => {
   assert.deepEqual(layout({ 'package.json': '{"devDependencies":{"mocha":"1"}}', '.mocharc.yml': 'spec:\n  - "spec/*.js"\n', 'spec/a.js': '', 'test/a.js': '' }), { '.:mocha': ['spec/a.js'] });
 });
 
+test('gives Playwright tests to the config that runs them', () => {
+  const pw = '{"name":"app","devDependencies":{"@playwright/test":"1"}}';
+  const direct = "const { test } = require('@playwright/test');";
+  const fixtures = "import { test } from './fixtures';";
+  // Only a named config, with names that only its testMatch tells.
+  assert.deepEqual(layout({
+    'package.json': pw, 'playwright.integration.config.js': "module.exports = { testDir: './checks', testMatch: '*.check.js' };",
+    'checks/login.check.js': fixtures, 'checks/deep/pay.check.js': direct, 'checks/helper.js': '', 'src/a.js': '',
+  }), { '.:playwright:playwright.integration.config.js': ['checks/deep/pay.check.js', 'checks/login.check.js'] });
+  // Beside the standard config: the closest folder wins, then a testMatch, then the standard config. No file is in two projects.
+  assert.deepEqual(layout({
+    'package.json': pw,
+    'playwright.config.ts': "import { defineConfig } from '@playwright/test';\nexport default defineConfig({ testDir: './tests', testIgnore: /ignored/ });",
+    'playwright.integration.config.ts': "import base from './playwright.config';\nexport default { ...base, testDir: './tests/integration' };",
+    'playwright.smoke.config.ts': "import { defineConfig } from '@playwright/test';\nimport base from './playwright.config.js';\nexport default defineConfig(base, { testMatch: [/.*\\.smoke\\.spec\\.ts/] });",
+    'playwright.ci.config.ts': "import base from './playwright.config';\nexport default { ...base, workers: 1 } satisfies object;",
+    'tests/a.spec.ts': fixtures, 'tests/b.smoke.spec.ts': fixtures, 'tests/ignored.spec.ts': fixtures, 'tests/integration/c.spec.ts': fixtures,
+  }), {
+    '.:playwright': ['tests/a.spec.ts'], '.:playwright:playwright.smoke.config.ts': ['tests/b.smoke.spec.ts'],
+    '.:playwright:playwright.integration.config.ts': ['tests/integration/c.spec.ts'],
+  });
+  // Projects with patterns of their own add to the others; a folder may be built from parts or have a fallback.
+  assert.deepEqual(layout({
+    'package.json': pw,
+    'playwright.config.ts': "import path from 'path';\nconst root = path.join(__dirname, 'e2e');\nexport default { testDir: process.env.DIR || root, projects: [{ name: 'setup', testMatch: /.*\\.setup\\.ts/ }, { name: 'web', dependencies: ['setup'] }, ...more()] };",
+    'e2e/auth.setup.ts': fixtures, 'e2e/a.spec.ts': fixtures, 'other/b.spec.ts': fixtures,
+  }), { '.:playwright': ['e2e/a.spec.ts', 'e2e/auth.setup.ts'] });
+  // A config in a folder of its own must be named in runs.
+  assert.deepEqual(layout({ 'package.json': pw, 'e2e/playwright.config.js': 'module.exports = {};', 'e2e/a.spec.js': fixtures }), { '.:playwright:e2e/playwright.config.js': ['e2e/a.spec.js'] });
+  // Configs that import each other, or cannot be read, fall back to the defaults. Component tests have another runner.
+  assert.deepEqual(layout({ 'package.json': pw, 'playwright.config.js': "module.exports = require('./b');", 'b.js': "module.exports = { ...require('./playwright.config') };", 'a.spec.js': direct }), { '.:playwright': ['a.spec.js'] });
+  assert.deepEqual(layout({ 'package.json': pw, 'playwright.config.js': 'module.exports = {{{', 'a.spec.js': direct }), { '.:playwright': ['a.spec.js'] });
+  assert.deepEqual(['playwright.config.ts', 'playwright.a.b.config.js', 'playwright-e2e.config.mjs', 'playwright.config.ci.ts', 'playwright-ct.config.ts', 'playwright.config.test.ts', 'my.config.ts'].map(n => playwrightConfig.test(n)), [true, true, true, true, false, false, false]);
+});
+
+test('a Playwright config without a folder leaves unit tests to their framework', () => {
+  assert.deepEqual(layout({
+    'package.json': '{"devDependencies":{"jest":"1","@playwright/test":"1"}}', 'playwright.integration.config.js': 'module.exports = { workers: 1 };',
+    'src/a.test.js': "const a = require('./a');\ntest('a', () => {});", 'e2e/b.spec.js': "const { test } = require('./fixtures');",
+  }), { '.:jest': ['src/a.test.js'], '.:playwright:playwright.integration.config.js': ['e2e/b.spec.js'] });
+});
+
 const skip = !!process.env.TESTELLIGENT_SKIP_JAVASCRIPT && 'TESTELLIGENT_SKIP_JAVASCRIPT is set';
 let root = '';
 before(() => { if (!skip) root = javascriptSamples(); });
 
 /** Scans a sample into a model, runs it and stores the results. */
-async function run(name: string, o: { env?: Record<string, string>; only?: (t: TestInfo) => boolean } = {}) {
-  const project = findJsProjects(root).projects.find(p => path.basename(p.dir) === name)!;
+async function run(name: string, o: { config?: string; env?: Record<string, string>; only?: (t: TestInfo) => boolean } = {}) {
+  const project = findJsProjects(root).projects.find(p => path.basename(p.dir) === name && p.config === o.config)!;
   const scan = javascriptAdapter.scan(project, { projectDirs: [], read: f => fs.readFileSync(f, 'utf8') });
   const model = new TestModel();
   model.setProject(project, scan.tests, scan.classes);
@@ -220,6 +263,22 @@ test('runs the Playwright sample, with one case per browser project', { skip }, 
   assert.deepEqual(cases('adds').sort(), ['adds [one] passed', 'adds [two] passed']);
   assert.equal(first('adds').stdout, 'adding 2 and 2');
   assert.deepEqual(model.allTests().find(t => t.method === 'adds')!.categories, ['fast']);
+});
+
+test('runs tests of a named Playwright config with that config', { skip }, async () => {
+  const projects = findJsProjects(root).projects.filter(p => path.basename(p.dir) === 'playwright-app');
+  assert.deepEqual(projects.map(p => [p.name, p.config, path.basename(p.file!)]), [['playwright-app (playwright)', undefined, 'package.json'], ['playwright-app (playwright: integration)', 'playwright.integration.config.js', 'playwright.integration.config.js']]);
+  const named = 'playwright.integration.config.js';
+  const all = await run('playwright-app', { config: named });
+  noStrangers(all.model);
+  assert.deepEqual(all.summary, { 'uses the integration config': 'passed', 'fails here too': 'failed' }, all.output);
+  const { r, output } = await run('playwright-app', { config: named, only: t => t.method === 'uses the integration config' });
+  assert.deepEqual(r.results.map(x => [x.method, x.outcome]), [['uses the integration config', 'passed']], output);
+  // Both configs use one results folder, so they take turns.
+  const key = javascriptAdapter.runTogether!.key;
+  assert.equal(key(projects[0]), key(projects[1]));
+  const others = findJsProjects(root).projects.filter(p => p.framework !== 'playwright').map(key);
+  assert.equal(new Set([...others, key(projects[0])]).size, others.length + 1);
 });
 
 test('runs the Cucumber.js sample and matches every example row', { skip }, async () => {

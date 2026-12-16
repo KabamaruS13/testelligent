@@ -14,6 +14,7 @@ export async function run(): Promise<void> {
     ['mocha-app', 'adds', 'mocha-app/test/calculator.test.js', 'assert.strictEqual(2 + 2, 4)', 1],
     ['mocha-app', 'runs TypeScript', 'mocha-app/test/deep/typed.test.ts', 'assert.equal(n, 1)', 1],
     ['playwright-app', 'adds', 'playwright-app/e2e/calculator.spec.ts', 'expect(2 + 2).toBe(4)', 2], // two projects
+    ['playwright-app', 'uses the integration config', 'playwright-app/integration/login.check.js', "expect(kind).toBe('integration')", 1],
     ['cucumber-app', 'Add two numbers', 'cucumber-app/features/support/steps.js', 'this.result = this.first + this.second', 1],
   ] as const) {
     await step(`debugs ${app} (${name}) and stops at the breakpoint`, async () => {

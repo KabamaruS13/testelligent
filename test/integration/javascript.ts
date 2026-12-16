@@ -15,8 +15,8 @@ export async function run(): Promise<void> {
   const apps = ['jest-app', 'vitest-app', 'mocha-app', 'playwright-app'];
 
   await step('finds tests of all five frameworks', async () => {
-    assert.deepEqual([...model.projects.values()].map(p => `${p.name}:${p.framework}`).sort(), ['cucumber-app:cucumber', 'jest-app:jest', 'mocha-app:mocha', 'playwright-app:playwright', 'vitest-app:vitest']);
-    assert.equal(model.allTests().length, 10 + 6 + 7 + 4 + 5);
+    assert.deepEqual([...model.projects.values()].map(p => `${p.name}:${p.framework}`).sort(), ['cucumber-app:cucumber', 'jest-app:jest', 'mocha-app:mocha', 'playwright-app (playwright):playwright', 'playwright-app (playwright: integration):playwright', 'vitest-app:vitest']);
+    assert.equal(model.allTests().length, 10 + 6 + 7 + 4 + 2 + 5);
   });
 
   await step('runs every framework together', async () => {
@@ -29,6 +29,7 @@ export async function run(): Promise<void> {
       assert.equal(status(app, 'skipped'), 'skipped', app);
     }
     assert.equal(status('cucumber-app', 'Adding goes wrong'), 'failed');
+    assert.equal(status('playwright-app', 'uses the integration config'), 'passed');
   });
 
   await step('environment variables reach all of them when rerunning failed tests', async () => {
@@ -55,6 +56,27 @@ export async function run(): Promise<void> {
     assert.equal(sessions.active?.name, 'Calculator');
     assert.ok(model.state(find('vitest-app', 'skipped').id).finishedAt! > inside);
     assert.equal(model.state(find('vitest-app', 'reads the environment').id).finishedAt, outside);
+  });
+
+  await step('runs a test of a named Playwright config at the cursor', async () => {
+    const id = find('playwright-app', 'uses the integration config').id;
+    const before = model.state(id).finishedAt!;
+    const other = model.state(find('playwright-app', 'adds').id).finishedAt;
+    await openAt(path.join(root, 'playwright-app/integration/login.check.js'), "toBe('integration')");
+    await vscode.commands.executeCommand('testelligent.runContext');
+    await finished();
+    assert.equal(model.state(id).status, 'passed');
+    assert.ok(model.state(id).finishedAt! > before);
+    assert.equal(model.state(find('playwright-app', 'adds').id).finishedAt, other);
+  });
+
+  await step('finds the tests of a Playwright config as soon as it is added', async () => {
+    const app = path.join(root, 'playwright-app');
+    fs.mkdirSync(path.join(app, 'smoke'));
+    fs.writeFileSync(path.join(app, 'smoke/up.js'), "const { test } = require('../integration/fixtures');\ntest('is up', () => {});\n");
+    fs.writeFileSync(path.join(app, 'playwright.smoke.config.js'), "module.exports = { testDir: './smoke', testMatch: '*.js' };\n");
+    const t = await until('the smoke test', () => model.allTests().find(x => x.method === 'is up'));
+    assert.equal(model.projects.get(t.project)?.name, 'playwright-app (playwright: smoke)');
   });
 
   await step('runs through VS Code\'s Testing API', async () => {
